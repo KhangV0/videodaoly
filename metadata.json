@@ -1,0 +1,6 @@
+{
+  "name": "Dao Ly Viral Studio",
+  "description": "Studio dựng video đạo lý tự động hoàn toàn offline: dán kịch bản, tích hợp TTS & kho giọng đọc, ghép ảnh động Ken Burns, phụ đề karaoke và nhạc nền chuẩn TikTok, YouTube Shorts, Facebook Reels.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

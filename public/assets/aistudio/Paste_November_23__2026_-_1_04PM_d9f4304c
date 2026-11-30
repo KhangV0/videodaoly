@@ -1,0 +1,2675 @@
+Dưới đây là trọn bộ bản hoàn chỉnh từ đầu đến cuối của Đạo Lý Viral Studio Pro —
+bao gồm đầy đủ tất cả các tính năng chúng ta đã xây dựng, cộng thêm bản vá thông
+minh tự động nhận diện dòng HOOK: khi bạn copy kịch bản từ ChatGPT/Gemini dán
+thẳng vào app.
+
+Cấu trúc thư mục cài đặt
+
+Bạn tạo một thư mục trên máy tính, ví dụ D:\DaoLyViralStudio\, và lưu 4 file
+dưới đây vào bên trong:
+
+1.  app.py (Mã nguồn chính của phần mềm)
+2.  CAI_DAT_1_CLICK.bat (Chạy 1 lần đầu để cài thư viện + tạo icon ngoài
+    Desktop)
+3.  Mo_App_Khong_CMD.vbs (Mở app trực tiếp không hiện cửa sổ CMD)
+4.  Dong_Goi_EXE.bat (Tùy chọn: đóng gói thành file .exe độc lập)
+
+(Khi mở app lên lần đầu, app sẽ tự động tạo thêm 3 thư mục: Kho_Giong_Doc,
+Kho_Nhac_Nen, và Cau_Hinh_Kenh).
+
+File 1: app.py
+
+import os
+import re
+import sys
+import json
+import wave
+import random
+import socket
+import shutil
+import tempfile
+import threading
+import subprocess
+import webbrowser
+import urllib.request
+import urllib.parse
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter, ImageOps
+import imageio_ffmpeg
+
+if sys.platform == "win32":
+    import winsound
+
+ctk.set_appearance_mode("Dark")
+ctk.set_default_color_theme("dark-blue")
+
+WIN_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+VID_EXTS = {".mp4", ".mov", ".webm", ".mkv"}
+MEDIA_EXTS = IMG_EXTS | VID_EXTS
+AUD_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
+
+BASE_DIR = Path(__file__).resolve().parent
+VOICE_REPO_DIR = BASE_DIR / "Kho_Giong_Doc"
+BGM_REPO_DIR = BASE_DIR / "Kho_Nhac_Nen"
+PRESET_DIR = BASE_DIR / "Cau_Hinh_Kenh"
+
+PRESET_AI_VOICES = [
+    ("🤖 Giọng AI có sẵn: Hải Đăng (Nam ấm)", "Hải Đăng"),
+    ("🤖 Giọng AI có sẵn: Ái Hân (Nữ truyền cảm)", "Ái Hân"),
+    ("🤖 Giọng AI có sẵn: Minh Quân (Nam trẻ)", "Minh Quân"),
+]
+
+ASPECT_RATIOS = {
+    "9:16 (TikTok / Shorts / Reels)": (1080, 1920),
+    "4:5 (Facebook Feed Chuẩn)": (1080, 1350),
+    "16:9 (YouTube Ngang)": (1920, 1080),
+}
+
+SECOND_ASPECT_OPTIONS = ["Không (Chỉ xuất 1 file)"] + list(ASPECT_RATIOS.keys())
+
+SERIES_DURATION_OPTIONS = ["30 giây / phần", "45 giây / phần", "60 giây / phần"]
+
+LAYOUT_MODES = [
+    "Toàn màn hình (Full Screen)",
+    "Khung Điện Ảnh Nền Mờ (Blur BG Frame)",
+]
+
+COLOR_FILTERS = {
+    "Tự nhiên (Gốc)": "",
+    "Trầm Ấm Hoài Niệm (Vintage Amber)": "colorbalance=rs=0.10:gs=0.03:bs=-0.12:rm=0.08:gm=0.02:bm=-0.08,eq=contrast=1.08:saturation=0.92",
+    "Đen Trắng Tỉnh Ngộ (Noir B&W)": "hue=s=0,eq=contrast=1.22:brightness=-0.03",
+    "Lạnh Lẽo Cô Đơn (Moody Teal)": "colorbalance=rs=-0.14:gs=0.02:bs=0.14:rm=-0.08:gm=0.02:bm=0.10,eq=contrast=1.10:saturation=0.75",
+    "Ánh Chiều Tà (Golden Sunset)": "colorbalance=rs=0.16:gs=0.06:bs=-0.14,eq=contrast=1.08:saturation=1.18",
+    "Phim Nhựa 35mm (Matte Film)": "curves=all='0/0.06 0.25/0.26 0.75/0.78 1/0.95',eq=saturation=0.85",
+}
+
+ATMOSPHERE_EFFECTS = [
+    "Không",
+    "Mưa Rơi Buồn (Cinematic Rain)",
+    "Bụi Vàng Lấp Lánh (Golden Dust)",
+]
+
+TRANSITION_STYLES = {
+    "Mờ dần mượt (Fade)": "fade",
+    "Chớp tối điện ảnh (Fade Black)": "fadeblack",
+    "Lướt ngang mượt (Smooth Left)": "smoothleft",
+    "Mở vòng tròn (Circle Open)": "circleopen",
+    "Cắt thẳng (Không chuyển cảnh)": None,
+}
+
+INTRO_SFX_OPTIONS = [
+    "Không",
+    "Chuông Thiền 528Hz (Chữa lành)",
+    "Bass Trầm Impact (Giật gân Hook)",
+]
+
+PROGRESS_BAR_STYLES = {
+    "Vàng Kim dưới đáy": ("#F59E0B", (245, 158, 11), "bottom"),
+    "Đỏ TikTok trên đỉnh": ("#EF4444", (239, 68, 68), "top"),
+    "Trắng Tối Giản dưới đáy": ("#FFFFFF", (255, 255, 255), "bottom"),
+    "Tắt": None,
+}
+
+SUB_STYLES = {
+    "Đạo Lý Vàng Kim (Serif Sang Trọng)": {
+        "font": "Georgia",
+        "size": 68,
+        "primary": "&H0000D7FF",
+        "secondary": "&H00FFFFFF",
+        "bold": -1,
+        "upper": False,
+    },
+    "TikTok Viral Đậm (Nổi Bật)": {
+        "font": "Arial",
+        "size": 74,
+        "primary": "&H0000FFFF",
+        "secondary": "&H00FFFFFF",
+        "bold": -1,
+        "upper": True,
+    },
+    "Trầm Lắng Tối Giản (Reels)": {
+        "font": "Segoe UI",
+        "size": 64,
+        "primary": "&H008CE6F0",
+        "secondary": "&H00E0E0E0",
+        "bold": 0,
+        "upper": False,
+    },
+}
+
+TRENDING_MOODS = {
+    "Đạo lý sâu lắng / Triết lý sống": "nhạc nền nói đạo lý tiktok trending không lời",
+    "Nhạc Chill / Lofi Buồn Tâm Trạng": "nhạc lofi chill buồn nhẹ nhàng tiktok triệu view",
+    "Nhạc Piano / Thiền Chữa Lành": "nhạc piano buồn chữa lành không lời viral tiktok",
+    "Hào Hùng / Động Lực Thức Tỉnh": "nhạc nền truyền cảm hứng hào hùng tiktok",
+}
+
+PROMPT_STYLES = [
+    "Đạo lý sâu lắng / Chữa lành (1 video ~45s)",
+    "Tỉnh ngộ / Sự thật phũ phàng (Giữ chân 3s đầu)",
+    "Song ngữ Việt - Anh (Định dạng: Việt | Anh)",
+    "Series kể chuyện dài (Tự động chẻ Phần 1, 2, 3)",
+    "Xuất Hàng Loạt 5 kịch bản (Ngăn cách bằng ===)",
+]
+
+
+def ensure_repo_folders():
+    VOICE_REPO_DIR.mkdir(exist_ok=True)
+    BGM_REPO_DIR.mkdir(exist_ok=True)
+    PRESET_DIR.mkdir(exist_ok=True)
+    readme = VOICE_REPO_DIR / "_HUONG_DAN.txt"
+    if not readme.exists():
+        readme.write_text(
+            "HUONG DAN SU DUNG KHO GIONG DOC MAU:\n"
+            "Hay bo cac file audio giong doc mau cua ban (.mp3, .wav, .m4a...) vao thu muc nay.\n"
+            "File mau chi can dai khoang 5-15 giay, doc ro rang it tap am la AI se hoc va doc theo dung giong do!\n",
+            encoding="utf-8",
+        )
+
+
+def open_folder_in_explorer(folder: Path):
+    folder.mkdir(exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(str(folder))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder)])
+
+
+def natural_key(path_obj: Path):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", path_obj.name)]
+
+
+def format_ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    cs = int(round((seconds - int(seconds)) * 100))
+    if cs >= 100:
+        s += 1
+        cs = 0
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def get_audio_duration(ffmpeg_exe: str, audio_path: Path) -> float:
+    if audio_path.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                return wf.getnframes() / float(wf.getframerate())
+        except Exception:
+            pass
+    res = subprocess.run(
+        [ffmpeg_exe, "-i", str(audio_path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="ignore", creationflags=WIN_FLAGS,
+    )
+    match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr)
+    if match:
+        h, m, s = map(float, match.groups())
+        return h * 3600 + m * 60 + s
+    return 3.0
+
+
+def get_media_size(ffmpeg_exe: str, media_path: Path):
+    if media_path.suffix.lower() in IMG_EXTS:
+        with Image.open(media_path) as im:
+            return im.size
+    res = subprocess.run(
+        [ffmpeg_exe, "-i", str(media_path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="ignore", creationflags=WIN_FLAGS,
+    )
+    m = re.search(r"Video:.*?,\s*(\d{2,5})x(\d{2,5})(?:[\s,\[])", res.stderr)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    return 1080, 1920
+
+
+def split_bilingual_line(raw_line: str, bilingual_enabled: bool):
+    if bilingual_enabled and "|" in raw_line:
+        vi, en = raw_line.split("|", 1)
+        return vi.strip(), en.strip()
+    return raw_line.strip(), ""
+
+
+def clean_text_for_tts(text: str) -> str:
+    return text.replace("*", "").strip()
+
+
+def parse_tagged_subtitle_words(text: str):
+    t = re.sub(r"\[(?:cười|thở dài|hắng giọng|ngừng\s*[\d.]+\s*s?)\]", " ", text, flags=re.IGNORECASE)
+    t = re.sub(r"\*([^*]+)\*", lambda m: " ".join(f"__KW__{w}" for w in m.group(1).split()), t)
+    out = []
+    for tok in t.split():
+        if tok.startswith("__KW__"):
+            w = tok[6:]
+            if w:
+                out.append((w, True))
+        else:
+            out.append((tok, False))
+    return out
+
+
+def clean_plain_subtitle(text: str) -> str:
+    return " ".join(w for w, _ in parse_tagged_subtitle_words(text))
+
+
+def split_tagged_chunks(word_tuples, max_chars: int = 34):
+    if not word_tuples:
+        return []
+    chunks, current, cur_len = [], [], 0
+    for item in word_tuples:
+        w = item[0]
+        if cur_len + len(w) + 1 > max_chars and current:
+            chunks.append(current)
+            current = [item]
+            cur_len = len(w)
+        else:
+            current.append(item)
+            cur_len += len(w) + (1 if cur_len > 0 else 0)
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def generate_viral_caption(hook: str, lines: list, mood_label: str, watermark: str, bilingual: bool = False) -> str:
+    hook_clean = hook.strip()
+    first_vi, _ = split_bilingual_line(lines[0], bilingual) if lines else ("", "")
+    first_quote = clean_plain_subtitle(first_vi)
+    extra_tags = ""
+    if "Đen Trắng" in mood_label:
+        extra_tags = "#tinhngo #suthatcuocsong #tamtrang "
+    elif "Lạnh Lẽo" in mood_label:
+        extra_tags = "#codon #tamtrang #suyngam "
+    elif "Chiều Tà" in mood_label or "Vintage" in mood_label:
+        extra_tags = "#chualanh #binhyen #giadinh "
+
+    wm_line = f"\n👉 Theo dõi {watermark} để nghe những bài học ý nghĩa mỗi ngày." if watermark else ""
+    caption = (
+        f"{hook_clean}\n\n"
+        f"💬 \"{first_quote}\"\n"
+        f"Bạn tâm đắc nhất câu nói nào trong video này? Hãy để lại bình luận phía dưới nhé! 👇\n"
+        f"❤️ Thả tim & Lưu lại để tự nhắc nhở bản thân mỗi khi mệt mỏi.{wm_line}\n\n"
+        f"#daoly #trietlycuocsong #baihoccuocsong #phattrienbanthan {extra_tags}#xuhuong #viral #reels #shorts"
+    )
+    return caption.strip()
+
+
+def build_viral_ai_prompt(style_name: str, topic: str, infinite_loop_hint: bool) -> str:
+    topic_clean = topic.strip() or "Cách giữ bình tâm trước thị phi và áp lực cuộc sống"
+    loop_rule = (
+        "- VÒNG LẶP VÔ CỰC: Câu cuối cùng phải viết sao cho khi ghép đọc nối tiếp ngay lại câu đầu tiên sẽ tạo thành một mạch ý nghĩa liên hoàn mượt mà.\n"
+        if infinite_loop_hint else ""
+    )
+
+    if "Song ngữ" in style_name:
+        return (
+            f"Bạn là chuyên gia sáng tạo nội dung TikTok / YouTube Shorts triệu view ngách Đạo Lý Song Ngữ.\n"
+            f"Hãy viết cho tôi 1 kịch bản về chủ đề: \"{topic_clean}\".\n\n"
+            f"YÊU CẦU ĐỊNH DẠNG BẮT BUỘC (để tôi copy dán thẳng vào phần mềm dựng video):\n"
+            f"1. Không viết lời chào, không giải thích, không đánh số thứ tự.\n"
+            f"2. Dòng đầu tiên ghi đúng cú pháp: HOOK: <Tiêu đề giật tít dưới 10 từ, viết IN HOA>\n"
+            f"3. Các dòng tiếp theo gồm 7–9 câu ngắn, thấm thía, sâu sắc. Mỗi dòng PHẢI viết đúng cấu trúc:\n"
+            f"   <Câu tiếng Việt> | <Bản dịch tiếng Anh tự nhiên, văn học>\n"
+            f"4. Trong phần tiếng Việt, hãy bọc dấu * quanh 1 từ khóa đắt giá nhất mỗi câu (VD: *im lặng*) và có thể chèn [ngừng 0.7s] hoặc [thở dài] ở 1–2 câu cao trào.\n"
+            f"{loop_rule}"
+            f"\nVí dụ mẫu chuẩn:\n"
+            f"HOOK: CÀNG TRƯỞNG THÀNH CÀNG ÍT NÓI\n"
+            f"Đừng bao giờ *giải thích* bản thân với người không muốn hiểu bạn. | Never explain yourself to those committed to misunderstanding you.\n"
+            f"Sự *im lặng* đúng lúc [ngừng 0.7s] chính là câu trả lời mạnh mẽ nhất. | Silence at the right time is the loudest answer."
+        )
+
+    if "Hàng Loạt" in style_name:
+        return (
+            f"Bạn là biên kịch TikTok / YouTube Shorts / Reels triệu view ngách Triết Lý Sống.\n"
+            f"Hãy viết cho tôi 5 kịch bản ngắn khác nhau (mỗi bài khoảng 35–45 giây đọc) xoay quanh chủ đề: \"{topic_clean}\".\n\n"
+            f"YÊU CẦU ĐỊNH DẠNG BẮT BUỘC (để phần mềm tự tách thành 5 video):\n"
+            f"1. Ngăn cách giữa các kịch bản bằng đúng 1 dòng chứa 3 dấu bằng: ===\n"
+            f"2. Không đánh số thứ tự bài, không viết lời giải thích ngoài lề.\n"
+            f"3. Dòng đầu mỗi kịch bản ghi: HOOK: <Câu tiêu đề gây tò mò dưới 10 từ, IN HOA>\n"
+            f"4. Mỗi kịch bản gồm 6–8 dòng (mỗi dòng 1 câu ngắn dễ thấm). Bọc dấu * quanh 1–2 từ khóa đắt giá mỗi câu (VD: *giá trị*), chèn thêm [ngừng 0.7s] hoặc [thở dài] ở câu đắt giá để tạo cảm xúc.\n"
+            f"{loop_rule}"
+            f"\nVí dụ mẫu:\n"
+            f"HOOK: 3 ĐIỀU CÀNG GIẤU CÀNG GIÀU\n"
+            f"Thứ nhất, đừng khoe khoang *kế hoạch* khi chưa thành công.\n"
+            f"Người khôn ngoan luôn âm thầm [ngừng 0.6s] bước đi trong *im lặng*.\n"
+            f"===\n"
+            f"HOOK: ĐỪNG SỢ KHI PHẢI ĐI MỘT MÌNH\n"
+            f"..."
+        )
+
+    if "Series" in style_name:
+        return (
+            f"Bạn là bậc thầy kể chuyện tâm lý và đạo lý sâu sắc trên TikTok / YouTube.\n"
+            f"Hãy viết 1 bài tâm sự / chiêm nghiệm dài (khoảng 18–24 câu, tương đương 2 phút để cắt thành Series 3 phần) về chủ đề: \"{topic_clean}\".\n\n"
+            f"YÊU CẦU ĐỊNH DẠNG BẮT BUỘC:\n"
+            f"1. Chỉ xuất ra các dòng văn bản kịch bản, không đánh số thứ tự, không giải thích.\n"
+            f"2. Dòng 1 ghi: HOOK: <Tiêu đề cuốn hút IN HOA>\n"
+            f"3. Chia nội dung thành 3 giai đoạn mạch lạc (Mở bài gây sốc nhẹ -> Câu chuyện/Chiêm nghiệm -> Kết bài thức tỉnh), mỗi dòng là 1 câu ngắn 10–18 chữ.\n"
+            f"4. Bọc *từ khóa* ở những chữ trọng tâm và chèn [ngừng 0.8s] hoặc [thở dài] ở chỗ chuyển mạch cảm xúc."
+        )
+
+    tone_desc = (
+        "góc nhìn thẳng thắn, đánh vào tâm lý thức tỉnh, sự thật phũ phàng nhưng giúp người xem bừng tỉnh"
+        if "Tỉnh ngộ" in style_name
+        else "giọng điệu trầm ấm, chữa lành, sâu lắng như lời thủ thỉ lúc đêm khuya"
+    )
+    return (
+        f"Bạn là chuyên gia viết kịch bản viral TikTok / Shorts / Reels triệu view ngách Đạo Lý.\n"
+        f"Hãy viết 1 kịch bản dài khoảng 40–50 giây đọc ({tone_desc}) về chủ đề: \"{topic_clean}\".\n\n"
+        f"YÊU CẦU ĐỊNH DẠNG BẮT BUỘC (để dán thẳng vào phần mềm dựng video):\n"
+        f"1. Câu đầu tiên phải cực mạnh để giữ chân trong 3 giây đầu. Dòng 1 ghi: HOOK: <Tiêu đề IN HOA dưới 10 từ>\n"
+        f"2. Viết 7–10 câu ngắn gọn, giàu hình ảnh, dễ ngấm (mỗi câu xuống 1 dòng riêng, không đánh số).\n"
+        f"3. Bọc dấu * quanh 1 từ khóa đắt giá nhất trong mỗi câu (VD: *bình yên*) để chữ đó nổi màu đặc biệt.\n"
+        f"4. Dùng tối đa 2 thẻ cảm xúc [thở dài] hoặc [ngừng 0.7s] ở câu cao trào để giọng AI đọc có hồn.\n"
+        f"{loop_rule}"
+        f"5. Không viết thêm bất kỳ lời chào hay bình luận nào ngoài kịch bản."
+    )
+
+
+def load_pil_font(sz, bold=False, italic=False):
+    if bold and italic:
+        candidates = ["georgiaz.ttf", "arialbi.ttf", "segoeuiz.ttf", "arialbd.ttf"]
+    elif italic:
+        candidates = ["georgiai.ttf", "ariali.ttf", "segoeuii.ttf", "arial.ttf"]
+    elif bold:
+        candidates = ["georgiab.ttf", "arialbd.ttf", "arial.ttf", "segoeui.ttf"]
+    else:
+        candidates = ["georgia.ttf", "arial.ttf", "segoeui.ttf"]
+    for fn in candidates:
+        try:
+            return ImageFont.truetype(fn, sz)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+# ---------------- MODULE GỢI Ý & TẢI NHẠC TRENDING (CHỈ CHẠY KHI CÓ INTERNET) ----------------
+def check_internet_connection(timeout: float = 2.5) -> bool:
+    try:
+        req = urllib.request.Request("https://www.google.com/generate_204", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except Exception:
+        try:
+            sock = socket.create_connection(("8.8.8.8", 53), timeout=timeout)
+            sock.close()
+            return True
+        except Exception:
+            return False
+
+
+def _extract_youtube_videos(node, results, seen_ids):
+    if isinstance(node, dict):
+        if "videoRenderer" in node:
+            vr = node["videoRenderer"]
+            vid = vr.get("videoId")
+            if vid and vid not in seen_ids:
+                seen_ids.add(vid)
+                title_runs = vr.get("title", {}).get("runs", [])
+                title = "".join(r.get("text", "") for r in title_runs).strip()
+                channel = vr.get("ownerText", {}).get("runs", [{}])[0].get("text", "YouTube")
+                views = (
+                    vr.get("shortViewCountText", {}).get("simpleText")
+                    or vr.get("viewCountText", {}).get("simpleText")
+                    or "Trending"
+                )
+                length = vr.get("lengthText", {}).get("simpleText", "")
+                if title:
+                    results.append({
+                        "title": title,
+                        "channel": channel,
+                        "views": views,
+                        "duration": length,
+                        "url": f"https://www.youtube.com/watch?v={vid}",
+                        "source": "YouTube",
+                    })
+        for v in node.values():
+            _extract_youtube_videos(v, results, seen_ids)
+    elif isinstance(node, list):
+        for item in node:
+            _extract_youtube_videos(item, results, seen_ids)
+
+
+def fetch_trending_music_online(base_query: str, limit: int = 12):
+    year = datetime.now().year
+    encoded = urllib.parse.quote_plus(f"{base_query} {year}")
+    yt_url = f"https://www.youtube.com/results?search_query={encoded}"
+    results = []
+    try:
+        req = urllib.request.Request(
+            yt_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        marker = "var ytInitialData = "
+        pos = html.find(marker)
+        if pos != -1:
+            start = html.find("{", pos)
+            if start != -1:
+                data, _ = json.JSONDecoder().raw_decode(html, start)
+                _extract_youtube_videos(data, results, set())
+    except Exception:
+        pass
+
+    if not results:
+        try:
+            it_url = f"https://itunes.apple.com/search?term={urllib.parse.quote_plus('nhac khong loi buon piano')}&country=vn&media=music&limit={limit}"
+            req = urllib.request.Request(it_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            for item in payload.get("results", []):
+                t_url = item.get("trackViewUrl") or item.get("collectionViewUrl")
+                if t_url:
+                    dur_ms = item.get("trackTimeMillis", 0)
+                    mm, ss = divmod(int(dur_ms / 1000), 60)
+                    results.append({
+                        "title": item.get("trackName", "Nhạc nền"),
+                        "channel": item.get("artistName", "Artist"),
+                        "views": "Top Gợi Ý",
+                        "duration": f"{mm:02d}:{ss:02d}" if dur_ms else "",
+                        "url": t_url,
+                        "source": "Apple Music",
+                    })
+        except Exception:
+            pass
+    return results[:limit]
+
+
+# ---------------- CỬA SỔ XUẤT HÀNG LOẠT (BATCH RENDER) ----------------
+class BatchRenderWindow(ctk.CTkToplevel):
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("📦 Xuất Hàng Loạt Nhiều Video Tự Động")
+        self.geometry("760x640")
+        self.configure(fg_color="#0B0F19")
+        self.grab_set()
+
+        self.out_dir = BASE_DIR / "Video_Hang_Loat"
+        self.out_dir.mkdir(exist_ok=True)
+        self.is_running = False
+        self.stop_flag = False
+
+        ctk.CTkLabel(
+            self, text="📦 CHẾ ĐỘ XUẤT HÀNG LOẠT (LẤY CẤU HÌNH KÊNH HIỆN TẠI)",
+            font=ctk.CTkFont(size=15, weight="bold"), text_color="#F59E0B"
+        ).pack(anchor="w", padx=16, pady=(14, 4))
+
+        ctk.CTkLabel(
+            self,
+            text="Dán nhiều kịch bản vào ô dưới, ngăn cách giữa các video bằng dòng '==='.\n(Mẹo: Có thể ghi dòng đầu mỗi bài là 'HOOK: Tiêu đề của bạn' để mỗi video có Hook riêng!)",
+            font=ctk.CTkFont(size=12), text_color="#9CA3AF", justify="left"
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+
+        self.batch_box = ctk.CTkTextbox(
+            self, height=270, fg_color="#111827", border_width=1, border_color="#334155",
+            font=ctk.CTkFont(size=13), text_color="#F3F4F6", wrap="word"
+        )
+        self.batch_box.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        self.batch_box.insert(
+            "1.0",
+            "HOOK: 3 SỰ THẬT KHIẾN BẠN TỈNH NGỘ\n"
+            "Đừng bao giờ giải thích bản thân với người không muốn hiểu bạn.\n"
+            "Sự *im lặng* đúng lúc chính là câu trả lời mạnh mẽ nhất.\n"
+            "===\n"
+            "HOOK: ĐỪNG SỢ CÔ ĐƠN KHI CỐ GẮNG\n"
+            "Con đường lên đỉnh cao luôn vắng vẻ và ít người đi cùng.\n"
+            "Hãy *kiên trì* với giá trị của chính mình mỗi ngày."
+        )
+
+        dir_row = ctk.CTkFrame(self, fg_color="#111827", corner_radius=8)
+        dir_row.pack(fill="x", padx=16, pady=4)
+        ctk.CTkButton(
+            dir_row, text="📁 Chọn Thư Mục Lưu", width=160, fg_color="#1F2937", hover_color="#374151",
+            command=self._pick_out_dir
+        ).pack(side="left", padx=10, pady=8)
+        self.lbl_dir = ctk.CTkLabel(dir_row, text=f"Lưu vào: {self.out_dir}", font=ctk.CTkFont(size=12), text_color="#10B981")
+        self.lbl_dir.pack(side="left", padx=6)
+
+        self.var_no_repeat = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            self, text="Xoay vòng ảnh/clip thông minh để các video liên tiếp không trùng cảnh mở đầu",
+            variable=self.var_no_repeat, progress_color="#F59E0B"
+        ).pack(anchor="w", padx=18, pady=6)
+
+        self.lbl_batch_status = ctk.CTkLabel(self, text="Sẵn sàng chạy hàng loạt.", font=ctk.CTkFont(size=12), text_color="#D1D5DB")
+        self.lbl_batch_status.pack(anchor="w", padx=16, pady=(4, 4))
+
+        self.batch_prog = ctk.CTkProgressBar(self, progress_color="#F59E0B", height=10)
+        self.batch_prog.pack(fill="x", padx=16, pady=(0, 10))
+        self.batch_prog.set(0)
+
+        self.btn_start = ctk.CTkButton(
+            self, text="▶ BẮT ĐẦU XUẤT HÀNG LOẠT", height=40, fg_color="#F59E0B", hover_color="#D97706",
+            text_color="#111827", font=ctk.CTkFont(size=14, weight="bold"), command=self._start_batch
+        )
+        self.btn_start.pack(fill="x", padx=16, pady=(0, 16))
+
+    def _safe_ui(self, fn):
+        if self.winfo_exists():
+            self.after(0, fn)
+
+    def _pick_out_dir(self):
+        d = filedialog.askdirectory(title="Chọn thư mục lưu các video hàng loạt")
+        if d:
+            self.out_dir = Path(d)
+            self.lbl_dir.configure(text=f"Lưu vào: {self.out_dir}")
+
+    def _start_batch(self):
+        if self.is_running:
+            self.stop_flag = True
+            self.lbl_batch_status.configure(text="Đang dừng sau video hiện tại...")
+            return
+
+        if not self.app.img_dir or not self.app.img_dir.exists():
+            messagebox.showwarning("Thiếu Media", "Hãy chọn Folder Ảnh/Video ở cửa sổ chính trước!", parent=self)
+            return
+
+        media_files = sorted(
+            [p for p in self.app.img_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS],
+            key=natural_key,
+        )
+        if not media_files:
+            messagebox.showwarning("Thư mục trống", "Folder Ảnh/Video đang trống!", parent=self)
+            return
+
+        voice_choice = self.app.voice_var.get()
+        if voice_choice not in self.app.voice_option_map:
+            messagebox.showwarning("Thiếu giọng", "Hãy chọn giọng đọc ở cửa sổ chính!", parent=self)
+            return
+
+        raw_blocks = re.split(r"^\s*===\s*$", self.batch_box.get("1.0", "end"), flags=re.MULTILINE)
+        jobs = []
+        for blk in raw_blocks:
+            lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
+            if not lines:
+                continue
+            hook = self.app.hook_var.get().strip()
+            if lines[0].upper().startswith("HOOK:"):
+                hook = lines[0][5:].strip()
+                lines = lines[1:]
+            if lines:
+                jobs.append((hook, lines))
+
+        if not jobs:
+            messagebox.showwarning("Trống", "Chưa có kịch bản hợp lệ nào!", parent=self)
+            return
+
+        self.is_running = True
+        self.stop_flag = False
+        self.btn_start.configure(text="⏹ DỪNG HÀNG LOẠT", fg_color="#DC2626", hover_color="#B91C1C", text_color="#FFFFFF")
+        threading.Thread(
+            target=self._batch_worker,
+            args=(jobs, media_files, self.app.voice_option_map[voice_choice]),
+            daemon=True,
+        ).start()
+
+    def _batch_worker(self, jobs, media_files, voice_spec):
+        media_offset = 0
+        done_count = 0
+        try:
+            for idx, (hook, lines) in enumerate(jobs):
+                if self.stop_flag:
+                    break
+                self._safe_ui(lambda i=idx, tot=len(jobs): self.lbl_batch_status.configure(
+                    text=f"⏳ Đang xuất Video {i+1}/{tot}..."
+                ))
+                self._safe_ui(lambda i=idx, tot=len(jobs): self.batch_prog.set(i / tot))
+
+                scenes = []
+                for j, ln in enumerate(lines):
+                    m_path = media_files[(media_offset + j) % len(media_files)]
+                    scenes.append({"media": m_path, "text": ln})
+                if self.var_no_repeat.get():
+                    media_offset += len(lines)
+
+                stamp = datetime.now().strftime("%H%M%S")
+                out_mp4 = self.out_dir / f"DaoLy_Batch_{idx+1:02d}_{stamp}.mp4"
+                self.app.render_job_sync(
+                    out_file=out_mp4,
+                    voice_spec=voice_spec,
+                    scenes_override=scenes,
+                    hook_override=hook,
+                    status_cb=lambda msg, p, i=idx: self._safe_ui(
+                        lambda m=msg, k=i: self.lbl_batch_status.configure(text=f"Video {k+1}/{len(jobs)}: {m}")
+                    ),
+                    cancel_check=lambda: self.stop_flag,
+                )
+                done_count += 1
+
+            self._safe_ui(lambda: self.batch_prog.set(1.0))
+            self._safe_ui(lambda: self.lbl_batch_status.configure(text=f"🎉 Đã xuất xong {done_count}/{len(jobs)} video!"))
+            self._safe_ui(lambda: open_folder_in_explorer(self.out_dir))
+        except Exception as e:
+            err = str(e)
+            self._safe_ui(lambda: messagebox.showerror("Lỗi Hàng Loạt", err, parent=self))
+        finally:
+            self.is_running = False
+            self._safe_ui(lambda: self.btn_start.configure(
+                text="▶ BẮT ĐẦU XUẤT HÀNG LOẠT", fg_color="#F59E0B", hover_color="#D97706", text_color="#111827"
+            ))
+
+
+# ---------------- ỨNG DỤNG CHÍNH ----------------
+class DaoLyStudioApp(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        ensure_repo_folders()
+
+        self.title("Đạo Lý Viral Studio Pro — AI Clone Giọng & Auto Video Viral 100% Offline")
+        self.geometry("1480x910")
+        self.minsize(1280, 780)
+        self.configure(fg_color="#0B0F19")
+
+        self.ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        self.img_dir = None
+        self.bgm_path = None
+        self.scenes = []
+        self.scene_overrides = {}
+        self.video_frame_cache = {}
+        self.preview_scene_idx = 0
+
+        self.voice_option_map = {}
+        self.bgm_option_map = {}
+        self.preset_map = {}
+
+        self.tts_engine = None
+        self.tts_lock = threading.Lock()
+        self.whisper_model = None
+        self.is_rendering = False
+        self.cancel_flag = False
+        self.is_online = False
+
+        self._build_ui()
+        self.refresh_voice_repo()
+        self.refresh_bgm_repo()
+        self.refresh_presets()
+        self.reload_scenes()
+        self._refresh_prompt_box()
+        self.after(200, self.update_preview)
+        self.after(400, self.check_and_load_trending_async)
+
+    # ---------------- GIAO DIỆN CHÍNH ----------------
+    def _build_ui(self):
+        header = ctk.CTkFrame(self, fg_color="#111827", height=60, corner_radius=0)
+        header.pack(fill="x", side="top")
+        header.pack_propagate(False)
+
+        ctk.CTkLabel(
+            header, text="✦ ĐẠO LÝ VIRAL STUDIO",
+            font=ctk.CTkFont(size=20, weight="bold"), text_color="#F59E0B"
+        ).pack(side="left", padx=(18, 12))
+
+        preset_bar = ctk.CTkFrame(header, fg_color="#1F2937", corner_radius=8)
+        preset_bar.pack(side="left", padx=6, pady=10)
+        ctk.CTkLabel(preset_bar, text="Kênh:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#D1D5DB").pack(side="left", padx=(8, 4))
+        self.preset_var = ctk.StringVar(value="-- Cấu hình mặc định --")
+        self.preset_menu = ctk.CTkOptionMenu(
+            preset_bar, values=["-- Cấu hình mặc định --"], variable=self.preset_var,
+            width=165, height=28, fg_color="#111827", button_color="#374151",
+            command=self.on_select_preset
+        )
+        self.preset_menu.pack(side="left", padx=4, pady=4)
+        ctk.CTkButton(
+            preset_bar, text="💾 Lưu", width=56, height=28, fg_color="#2563EB", hover_color="#1D4ED8",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self.save_channel_preset
+        ).pack(side="left", padx=2)
+        ctk.CTkButton(
+            preset_bar, text="🗑️", width=30, height=28, fg_color="#374151", hover_color="#DC2626",
+            font=ctk.CTkFont(size=11), command=self.delete_channel_preset
+        ).pack(side="left", padx=(2, 6))
+
+        self.btn_export = ctk.CTkButton(
+            header, text="▶ TẠO GIỌNG & XUẤT VIDEO", width=220, height=38, corner_radius=8,
+            fg_color="#F59E0B", hover_color="#D97706", text_color="#111827",
+            font=ctk.CTkFont(size=13, weight="bold"), command=self.start_render
+        )
+        self.btn_export.pack(side="right", padx=(6, 18))
+
+        ctk.CTkButton(
+            header, text="📦 Hàng Loạt", width=106, height=36, corner_radius=8,
+            fg_color="#7C3AED", hover_color="#6D28D9", font=ctk.CTkFont(size=12, weight="bold"),
+            command=self.open_batch_window
+        ).pack(side="right", padx=4)
+
+        ctk.CTkButton(
+            header, text="✍️ Caption", width=92, height=36, corner_radius=8,
+            fg_color="#059669", hover_color="#047857", font=ctk.CTkFont(size=12, weight="bold"),
+            command=self.open_caption_popup
+        ).pack(side="right", padx=4)
+
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=14, pady=12)
+        body.grid_columnconfigure(0, weight=4)
+        body.grid_columnconfigure(1, weight=3)
+        body.grid_columnconfigure(2, weight=3)
+        body.grid_rowconfigure(0, weight=1)
+
+        # === CỘT TRÁI: MEDIA, GIỌNG ĐỌC, NHẠC, KỊCH BẢN & SỬA TỪNG CẢNH ===
+        left = ctk.CTkFrame(body, fg_color="#111827", corner_radius=12)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+
+        ctk.CTkLabel(
+            left, text="1. ẢNH/VIDEO NỀN, GIỌNG AI, NHẠC & KỊCH BẢN",
+            font=ctk.CTkFont(size=14, weight="bold"), text_color="#F3F4F6"
+        ).pack(anchor="w", padx=14, pady=(12, 6))
+
+        img_row = ctk.CTkFrame(left, fg_color="#182032", corner_radius=8)
+        img_row.pack(fill="x", padx=14, pady=3)
+        ctk.CTkButton(
+            img_row, text="📁 Chọn Folder Ảnh / Video (.mp4)", width=215, height=32,
+            fg_color="#1F2937", hover_color="#374151", command=self.pick_image_folder
+        ).pack(side="left", padx=8, pady=6)
+        self.lbl_img_dir = ctk.CTkLabel(img_row, text="Chưa chọn media", font=ctk.CTkFont(size=12), text_color="#9CA3AF")
+        self.lbl_img_dir.pack(side="left", padx=6)
+
+        voice_box = ctk.CTkFrame(left, fg_color="#182032", corner_radius=8)
+        voice_box.pack(fill="x", padx=14, pady=3)
+
+        v_top = ctk.CTkFrame(voice_box, fg_color="transparent")
+        v_top.pack(fill="x", padx=8, pady=(6, 2))
+        ctk.CTkLabel(v_top, text="🎙️ Chọn Giọng Đọc AI (Kho_Giong_Doc):", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left")
+        ctk.CTkButton(
+            v_top, text="📂 Mở Kho", width=74, height=24, fg_color="#2563EB", hover_color="#1D4ED8",
+            font=ctk.CTkFont(size=11), command=lambda: open_folder_in_explorer(VOICE_REPO_DIR)
+        ).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(
+            v_top, text="🔄 Làm mới", width=74, height=24, fg_color="#374151", hover_color="#4B5563",
+            font=ctk.CTkFont(size=11), command=self.refresh_voice_repo
+        ).pack(side="right", padx=4)
+
+        v_bot = ctk.CTkFrame(voice_box, fg_color="transparent")
+        v_bot.pack(fill="x", padx=8, pady=2)
+        self.voice_var = ctk.StringVar(value="")
+        self.voice_menu = ctk.CTkOptionMenu(v_bot, values=[""], variable=self.voice_var, fg_color="#0F172A", button_color="#334155")
+        self.voice_menu.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.btn_test_voice = ctk.CTkButton(
+            v_bot, text="🔊 Nghe thử", width=84, height=28, fg_color="#7C3AED", hover_color="#6D28D9",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self.test_selected_voice
+        )
+        self.btn_test_voice.pack(side="right", padx=(0, 4))
+        ctk.CTkButton(
+            v_bot, text="Ngoài...", width=62, height=28, fg_color="#1F2937", hover_color="#374151",
+            font=ctk.CTkFont(size=11), command=self.pick_external_voice
+        ).pack(side="right")
+
+        v_spd = ctk.CTkFrame(voice_box, fg_color="transparent")
+        v_spd.pack(fill="x", padx=8, pady=(2, 6))
+        self.lbl_voice_speed = ctk.CTkLabel(v_spd, text="Tốc độ giọng: 0.94x (Thấm sâu)", font=ctk.CTkFont(size=11), text_color="#D1D5DB")
+        self.lbl_voice_speed.pack(side="left")
+        self.voice_speed_slider = ctk.CTkSlider(
+            v_spd, from_=0.80, to=1.20, number_of_steps=40, progress_color="#8B5CF6",
+            command=self._on_speed_change
+        )
+        self.voice_speed_slider.set(0.94)
+        self.voice_speed_slider.pack(side="right", fill="x", expand=True, padx=(10, 0))
+
+        bgm_box = ctk.CTkFrame(left, fg_color="#182032", corner_radius=8)
+        bgm_box.pack(fill="x", padx=14, pady=3)
+
+        b_top = ctk.CTkFrame(bgm_box, fg_color="transparent")
+        b_top.pack(fill="x", padx=8, pady=(6, 2))
+        ctk.CTkLabel(b_top, text="🎵 Nhạc Nền:", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left")
+        ctk.CTkButton(
+            b_top, text="📂 Kho", width=58, height=24, fg_color="#1F2937", hover_color="#374151",
+            font=ctk.CTkFont(size=11), command=lambda: open_folder_in_explorer(BGM_REPO_DIR)
+        ).pack(side="right", padx=(3, 0))
+        ctk.CTkButton(
+            b_top, text="Chọn file...", width=76, height=24, fg_color="#059669", hover_color="#047857",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self.pick_bgm_file
+        ).pack(side="right", padx=3)
+        ctk.CTkButton(
+            b_top, text="🔥 Nhạc Trend", width=88, height=24, fg_color="#B45309", hover_color="#92400E",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self.jump_to_trending_tab
+        ).pack(side="right", padx=3)
+        ctk.CTkButton(
+            b_top, text="🔄", width=28, height=24, fg_color="#374151", hover_color="#4B5563",
+            font=ctk.CTkFont(size=11), command=self.refresh_bgm_repo
+        ).pack(side="right")
+
+        b_mid = ctk.CTkFrame(bgm_box, fg_color="transparent")
+        b_mid.pack(fill="x", padx=8, pady=2)
+        self.bgm_var = ctk.StringVar(value="(Không dùng nhạc nền)")
+        self.bgm_menu = ctk.CTkOptionMenu(
+            b_mid, values=["(Không dùng nhạc nền)"], variable=self.bgm_var,
+            fg_color="#0F172A", button_color="#334155", command=self.on_select_bgm_repo
+        )
+        self.bgm_menu.pack(fill="x")
+
+        b_vol = ctk.CTkFrame(bgm_box, fg_color="transparent")
+        b_vol.pack(fill="x", padx=8, pady=(2, 6))
+        self.lbl_bgm_vol = ctk.CTkLabel(b_vol, text="Âm lượng nhạc nền: 18%", font=ctk.CTkFont(size=11), text_color="#D1D5DB")
+        self.lbl_bgm_vol.pack(side="left")
+        self.bgm_vol_slider = ctk.CTkSlider(
+            b_vol, from_=0.0, to=1.0, number_of_steps=50, progress_color="#10B981",
+            command=lambda v: self.lbl_bgm_vol.configure(text=f"Âm lượng nhạc nền: {int(v*100)}%")
+        )
+        self.bgm_vol_slider.set(0.18)
+        self.bgm_vol_slider.pack(side="right", fill="x", expand=True, padx=(10, 0))
+
+        script_hdr = ctk.CTkFrame(left, fg_color="transparent")
+        script_hdr.pack(fill="x", padx=14, pady=(5, 2))
+        ctk.CTkLabel(
+            script_hdr, text="📝 Kịch Bản (Mỗi dòng = 1 cảnh):",
+            font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B"
+        ).pack(side="left")
+        ctk.CTkButton(
+            script_hdr, text="Xóa", width=38, height=22, fg_color="#374151", hover_color="#4B5563",
+            font=ctk.CTkFont(size=11), command=self.clear_script
+        ).pack(side="right", padx=(3, 0))
+        ctk.CTkButton(
+            script_hdr, text="✔ Cập nhật", width=84, height=22, fg_color="#F59E0B", hover_color="#D97706",
+            text_color="#111827", font=ctk.CTkFont(size=11, weight="bold"), command=self.reload_scenes
+        ).pack(side="right", padx=(3, 0))
+        ctk.CTkButton(
+            script_hdr, text="🤖 Prompt AI", width=86, height=22, fg_color="#2563EB", hover_color="#1D4ED8",
+            font=ctk.CTkFont(size=11, weight="bold"), command=lambda: self.right_tabs.set("🤖 Prompt AI")
+        ).pack(side="right")
+
+        tag_bar = ctk.CTkFrame(left, fg_color="transparent")
+        tag_bar.pack(fill="x", padx=14, pady=(0, 3))
+        for btn_txt, ins_txt in [
+            ("+ *Từ khóa*", " *từ khóa* "),
+            ("+ [ngừng 0.8s]", " [ngừng 0.8s] "),
+            ("+ [thở dài]", " [thở dài] "),
+            ("+ | Song ngữ", " | English line "),
+        ]:
+            ctk.CTkButton(
+                tag_bar, text=btn_txt, height=22, width=86, fg_color="#1E293B", hover_color="#334155",
+                font=ctk.CTkFont(size=10), command=lambda s=ins_txt: self._insert_script_tag(s)
+            ).pack(side="left", padx=(0, 4))
+
+        self.script_box = ctk.CTkTextbox(
+            left, height=110, fg_color="#0D1321", border_width=1, border_color="#334155",
+            font=ctk.CTkFont(size=13), text_color="#F3F4F6", wrap="word"
+        )
+        self.script_box.pack(fill="x", padx=14, pady=(0, 4))
+        self.script_box.insert(
+            "1.0",
+            "Đừng bao giờ *giải thích* bản thân với người không muốn hiểu bạn. | Never explain yourself to those who refuse to understand.\n"
+            "Sự *im lặng* đúng lúc [ngừng 0.6s] chính là câu trả lời mạnh mẽ nhất. | Silence at the right time is the loudest answer.\n"
+            "Hãy tập trung vào *giá trị* của chính mình mỗi ngày. | Focus on building your own value every single day."
+        )
+
+        self.lbl_match_info = ctk.CTkLabel(
+            left, text="Hãy chọn Folder Ảnh/Video để ghép từng câu.",
+            font=ctk.CTkFont(size=11), text_color="#F59E0B"
+        )
+        self.lbl_match_info.pack(anchor="w", padx=14, pady=(1, 2))
+
+        self.scene_scroll = ctk.CTkScrollableFrame(left, fg_color="#0D1321", corner_radius=8)
+        self.scene_scroll.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+        # === CỘT GIỮA: LIVE PREVIEW & TIẾN TRÌNH ===
+        center = ctk.CTkFrame(body, fg_color="#111827", corner_radius=12)
+        center.grid(row=0, column=1, sticky="nsew", padx=4)
+
+        ctk.CTkLabel(
+            center, text="2. XEM TRƯỚC BỐ CỤC & FILTER (LIVE PREVIEW)",
+            font=ctk.CTkFont(size=14, weight="bold"), text_color="#F3F4F6"
+        ).pack(anchor="w", padx=15, pady=(12, 8))
+
+        self.preview_container = ctk.CTkFrame(center, fg_color="#070A12", corner_radius=10)
+        self.preview_container.pack(fill="both", expand=True, padx=15, pady=(0, 10))
+
+        self.preview_label = ctk.CTkLabel(self.preview_container, text="")
+        self.preview_label.pack(expand=True)
+
+        status_box = ctk.CTkFrame(center, fg_color="#1A2234", corner_radius=8)
+        status_box.pack(fill="x", padx=15, pady=(0, 14))
+
+        self.lbl_status = ctk.CTkLabel(
+            status_box, text="Sẵn sàng tạo giọng nói & xuất video.", font=ctk.CTkFont(size=12), text_color="#D1D5DB"
+        )
+        self.lbl_status.pack(anchor="w", padx=12, pady=(8, 4))
+
+        self.progress = ctk.CTkProgressBar(status_box, progress_color="#F59E0B", height=10)
+        self.progress.pack(fill="x", padx=12, pady=(0, 10))
+        self.progress.set(0)
+
+        # === CỘT PHẢI: TABVIEW (BỘ LỌC VIRAL | NHẠC TRENDING | PROMPT AI) ===
+        self.right_tabs = ctk.CTkTabview(
+            body,
+            fg_color="#111827",
+            segmented_button_fg_color="#1F2937",
+            segmented_button_selected_color="#F59E0B",
+            segmented_button_selected_hover_color="#D97706",
+            segmented_button_unselected_color="#1F2937",
+            text_color="#FFFFFF",
+            corner_radius=12,
+        )
+        self.right_tabs.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+
+        tab_filters = self.right_tabs.add("🎛️ Bộ Lọc Viral")
+        tab_trending = self.right_tabs.add("🔥 Nhạc Trending")
+        tab_prompt = self.right_tabs.add("🤖 Prompt AI")
+
+        self._build_filters_tab(tab_filters)
+        self._build_trending_tab(tab_trending)
+        self._build_prompt_tab(tab_prompt)
+
+    def _build_filters_tab(self, parent):
+        right = ctk.CTkScrollableFrame(parent, fg_color="transparent")
+        right.pack(fill="both", expand=True)
+
+        wm_flow_box = ctk.CTkFrame(right, fg_color="#1A2234", corner_radius=8)
+        wm_flow_box.pack(fill="x", padx=6, pady=(4, 8))
+
+        self.var_hide_wm = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            wm_flow_box, text="✂️ Phóng cắt ẩn Watermark Google Flow",
+            variable=self.var_hide_wm, progress_color="#F59E0B",
+            font=ctk.CTkFont(size=12, weight="bold"), command=self._on_hide_wm_toggle,
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+
+        self.lbl_hide_wm = ctk.CTkLabel(
+            wm_flow_box, text="Mức phóng cắt góc dưới phải: 14%", font=ctk.CTkFont(size=11), text_color="#D1D5DB"
+        )
+        self.lbl_hide_wm.pack(anchor="w", padx=10)
+        self.hide_wm_slider = ctk.CTkSlider(
+            wm_flow_box, from_=0.05, to=0.30, number_of_steps=25,
+            progress_color="#F59E0B", command=self._on_hide_wm_change
+        )
+        self.hide_wm_slider.set(0.14)
+        self.hide_wm_slider.pack(fill="x", padx=10, pady=(2, 8))
+
+        hack_box = ctk.CTkFrame(right, fg_color="#182235", corner_radius=8, border_width=1, border_color="#293548")
+        hack_box.pack(fill="x", padx=6, pady=(0, 10))
+
+        ctk.CTkLabel(
+            hack_box, text="🚀 TÍNH NĂNG HACK THUẬT TOÁN (BẬT / TẮT)",
+            font=ctk.CTkFont(size=11, weight="bold"), text_color="#F59E0B"
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+
+        self.var_bilingual = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(
+            hack_box, text="🌐 Phụ đề Song Ngữ (Việt | Anh)",
+            variable=self.var_bilingual, progress_color="#F59E0B",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self._on_bilingual_toggle
+        ).pack(anchor="w", padx=10, pady=3)
+
+        self.var_infinite_loop = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(
+            hack_box, text="🔁 Vòng Lặp Vô Cực (Xem lại >100%)",
+            variable=self.var_infinite_loop, progress_color="#F59E0B",
+            font=ctk.CTkFont(size=11, weight="bold"), command=lambda: self._refresh_prompt_box()
+        ).pack(anchor="w", padx=10, pady=3)
+
+        self.var_anti_shadowban = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            hack_box, text="🛡️ Chống Bóp Tương Tác (Đổi Hash duy nhất)",
+            variable=self.var_anti_shadowban, progress_color="#10B981",
+            font=ctk.CTkFont(size=11, weight="bold")
+        ).pack(anchor="w", padx=10, pady=3)
+
+        self.var_series_split = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(
+            hack_box, text="📚 Chẻ Series [PHẦN 1/N] cho kịch bản dài",
+            variable=self.var_series_split, progress_color="#8B5CF6",
+            font=ctk.CTkFont(size=11, weight="bold"), command=self._on_series_toggle
+        ).pack(anchor="w", padx=10, pady=(3, 4))
+
+        ser_row = ctk.CTkFrame(hack_box, fg_color="transparent")
+        ser_row.pack(fill="x", padx=10, pady=(0, 8))
+        ctk.CTkLabel(ser_row, text="Thời lượng tối đa mỗi phần:", font=ctk.CTkFont(size=11), text_color="#9CA3AF").pack(side="left")
+        self.series_dur_var = ctk.StringVar(value=SERIES_DURATION_OPTIONS[1])
+        self.series_dur_menu = ctk.CTkOptionMenu(
+            ser_row, values=SERIES_DURATION_OPTIONS, variable=self.series_dur_var,
+            width=130, height=24, fg_color="#0F172A", button_color="#334155", state="disabled"
+        )
+        self.series_dur_menu.pack(side="right")
+
+        ctk.CTkLabel(right, text="Khung hình chính:", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.aspect_var = ctk.StringVar(value=list(ASPECT_RATIOS.keys())[0])
+        ctk.CTkOptionMenu(
+            right, values=list(ASPECT_RATIOS.keys()), variable=self.aspect_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 6))
+
+        ctk.CTkLabel(right, text="Xuất kèm định dạng thứ 2 (1 lần đọc giọng):", font=ctk.CTkFont(size=11), text_color="#9CA3AF").pack(anchor="w", padx=8)
+        self.second_aspect_var = ctk.StringVar(value=SECOND_ASPECT_OPTIONS[0])
+        ctk.CTkOptionMenu(
+            right, values=SECOND_ASPECT_OPTIONS, variable=self.second_aspect_var,
+            fg_color="#1F2937", button_color="#374151"
+        ).pack(fill="x", padx=8, pady=(2, 8))
+
+        ctk.CTkLabel(right, text="Bố cục khung ảnh/video:", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.layout_var = ctk.StringVar(value=LAYOUT_MODES[0])
+        ctk.CTkOptionMenu(
+            right, values=LAYOUT_MODES, variable=self.layout_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="🎨 Filter Màu Tâm Trạng (Color Mood):", font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B").pack(anchor="w", padx=8)
+        self.color_filter_var = ctk.StringVar(value=list(COLOR_FILTERS.keys())[1])
+        ctk.CTkOptionMenu(
+            right, values=list(COLOR_FILTERS.keys()), variable=self.color_filter_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="✨ Hiệu ứng Khí Quyển (Mưa / Bụi Vàng):", font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B").pack(anchor="w", padx=8)
+        self.atm_var = ctk.StringVar(value=ATMOSPHERE_EFFECTS[2])
+        ctk.CTkOptionMenu(
+            right, values=ATMOSPHERE_EFFECTS, variable=self.atm_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="🎬 Chuyển cảnh giữa các câu:", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.transition_var = ctk.StringVar(value=list(TRANSITION_STYLES.keys())[0])
+        ctk.CTkOptionMenu(
+            right, values=list(TRANSITION_STYLES.keys()), variable=self.transition_var,
+            fg_color="#1F2937", button_color="#374151"
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="🔔 Âm thanh Hook mở đầu (0.0s):", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.intro_sfx_var = ctk.StringVar(value=INTRO_SFX_OPTIONS[1])
+        ctk.CTkOptionMenu(
+            right, values=INTRO_SFX_OPTIONS, variable=self.intro_sfx_var,
+            fg_color="#1F2937", button_color="#374151"
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="Tiêu đề Hook (hiện 4s đầu giữ chân):", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.hook_var = ctk.StringVar(value="ĐỪNG BỎ QUA NẾU BẠN ĐANG MỆT MỎI...")
+        hook_entry = ctk.CTkEntry(right, textvariable=self.hook_var, fg_color="#1F2937", border_color="#374151")
+        hook_entry.pack(fill="x", padx=8, pady=(3, 8))
+        hook_entry.bind("<KeyRelease>", lambda e: self.update_preview())
+
+        cta_box = ctk.CTkFrame(right, fg_color="#1A2234", corner_radius=8)
+        cta_box.pack(fill="x", padx=6, pady=(2, 8))
+        self.var_cta = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(
+            cta_box, text="❤️ Đoạn kết kêu gọi Follow / Lưu video (2.7s cuối)",
+            variable=self.var_cta, progress_color="#F59E0B", font=ctk.CTkFont(size=11, weight="bold")
+        ).pack(anchor="w", padx=8, pady=(6, 3))
+        self.cta_text_var = ctk.StringVar(value="Thấy đúng hãy ❤️ Thả Tim & Lưu lại\nđể nhắc nhở bản thân mỗi ngày!")
+        ctk.CTkEntry(cta_box, textvariable=self.cta_text_var, fg_color="#111827", border_color="#374151").pack(fill="x", padx=8, pady=(0, 8))
+
+        ctk.CTkLabel(right, text="Kiểu phụ đề Karaoke khớp chữ:", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.sub_style_var = ctk.StringVar(value=list(SUB_STYLES.keys())[0])
+        ctk.CTkOptionMenu(
+            right, values=list(SUB_STYLES.keys()), variable=self.sub_style_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="Thanh tiến trình giữ chân:", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.pbar_style_var = ctk.StringVar(value=list(PROGRESS_BAR_STYLES.keys())[0])
+        ctk.CTkOptionMenu(
+            right, values=list(PROGRESS_BAR_STYLES.keys()), variable=self.pbar_style_var,
+            fg_color="#1F2937", button_color="#374151", command=lambda _: self.update_preview()
+        ).pack(fill="x", padx=8, pady=(3, 8))
+
+        ctk.CTkLabel(right, text="Watermark kênh (@TenKenh):", font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=8)
+        self.watermark_var = ctk.StringVar(value="@TramCamXuc.Official")
+        wm_entry = ctk.CTkEntry(right, textvariable=self.watermark_var, fg_color="#1F2937", border_color="#374151")
+        wm_entry.pack(fill="x", padx=8, pady=(3, 8))
+        wm_entry.bind("<KeyRelease>", lambda e: self.update_preview())
+
+        self.lbl_dark = ctk.CTkLabel(right, text="Độ tối nền làm nổi chữ: 35%", font=ctk.CTkFont(size=12))
+        self.lbl_dark.pack(anchor="w", padx=8)
+        self.dark_slider = ctk.CTkSlider(
+            right, from_=0.0, to=0.7, number_of_steps=14,
+            progress_color="#F59E0B", command=self._on_dark_change
+        )
+        self.dark_slider.set(0.35)
+        self.dark_slider.pack(fill="x", padx=8, pady=(2, 8))
+
+        self.lbl_pause = ctk.CTkLabel(right, text="Khoảng nghỉ ngấm câu: 0.5s", font=ctk.CTkFont(size=12))
+        self.lbl_pause.pack(anchor="w", padx=8)
+        self.pause_slider = ctk.CTkSlider(
+            right, from_=0.0, to=1.5, number_of_steps=15,
+            progress_color="#F59E0B", command=self._on_pause_change
+        )
+        self.pause_slider.set(0.5)
+        self.pause_slider.pack(fill="x", padx=8, pady=(2, 10))
+
+        self.var_export_thumb = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(right, text="🖼️ Tự xuất kèm Ảnh Bìa (_Thumbnail.jpg)", variable=self.var_export_thumb, progress_color="#F59E0B").pack(anchor="w", padx=8, pady=4)
+
+        self.var_grain = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(right, text="Hạt phim cổ điển (Film Grain)", variable=self.var_grain, progress_color="#F59E0B").pack(anchor="w", padx=8, pady=4)
+
+        self.var_letterbox = ctk.BooleanVar(value=False)
+        ctk.CTkSwitch(right, text="Viền đen rạp phim (Letterbox)", variable=self.var_letterbox, progress_color="#F59E0B", command=self.update_preview).pack(anchor="w", padx=8, pady=4)
+
+        self.var_kenburns = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(right, text="Ảnh động điện ảnh (Zoom / Lia)", variable=self.var_kenburns, progress_color="#F59E0B").pack(anchor="w", padx=8, pady=4)
+
+        self.var_denoise = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(right, text="Khử tạp âm file giọng mẫu", variable=self.var_denoise, progress_color="#F59E0B").pack(anchor="w", padx=8, pady=4)
+
+        self.var_whisper = ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(right, text="AI Whisper khớp từng chữ", variable=self.var_whisper, progress_color="#F59E0B").pack(anchor="w", padx=8, pady=4)
+
+    def _build_trending_tab(self, parent):
+        top_box = ctk.CTkFrame(parent, fg_color="#1A2234", corner_radius=8)
+        top_box.pack(fill="x", padx=6, pady=(4, 8))
+
+        self.lbl_net_status = ctk.CTkLabel(
+            top_box, text="⏳ Đang kiểm tra kết nối Internet...",
+            font=ctk.CTkFont(size=12, weight="bold"), text_color="#9CA3AF",
+        )
+        self.lbl_net_status.pack(anchor="w", padx=10, pady=(8, 4))
+
+        ctk.CTkLabel(top_box, text="Chủ đề nhạc viral cho video đạo lý:", font=ctk.CTkFont(size=11), text_color="#D1D5DB").pack(anchor="w", padx=10)
+        self.trend_mood_var = ctk.StringVar(value=list(TRENDING_MOODS.keys())[0])
+        ctk.CTkOptionMenu(
+            top_box, values=list(TRENDING_MOODS.keys()), variable=self.trend_mood_var,
+            fg_color="#0F172A", button_color="#334155",
+            command=lambda _: self.check_and_load_trending_async()
+        ).pack(fill="x", padx=10, pady=(3, 6))
+
+        btn_row = ctk.CTkFrame(top_box, fg_color="transparent")
+        btn_row.pack(fill="x", padx=10, pady=(0, 8))
+        ctk.CTkButton(
+            btn_row, text="🔄 Tìm Trend Mới", height=28, fg_color="#F59E0B", hover_color="#D97706",
+            text_color="#111827", font=ctk.CTkFont(size=11, weight="bold"),
+            command=self.check_and_load_trending_async
+        ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+        ctk.CTkButton(
+            btn_row, text="🎵 Xem trên TikTok", height=28, fg_color="#1F2937", hover_color="#374151",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self.open_tiktok_trending_search
+        ).pack(side="right", fill="x", expand=True, padx=(4, 0))
+
+        self.trending_scroll = ctk.CTkScrollableFrame(parent, fg_color="#0D1321", corner_radius=8)
+        self.trending_scroll.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+
+    def _build_prompt_tab(self, parent):
+        box = ctk.CTkFrame(parent, fg_color="#1A2234", corner_radius=8)
+        box.pack(fill="x", padx=6, pady=(4, 8))
+
+        ctk.CTkLabel(
+            box, text="🤖 PROMPT CHUẨN ĐỂ AI VIẾT KỊCH BẢN VIRAL",
+            font=ctk.CTkFont(size=12, weight="bold"), text_color="#F59E0B"
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+
+        ctk.CTkLabel(box, text="Chọn kiểu kịch bản muốn AI viết:", font=ctk.CTkFont(size=11), text_color="#D1D5DB").pack(anchor="w", padx=10)
+        self.prompt_style_var = ctk.StringVar(value=PROMPT_STYLES[0])
+        ctk.CTkOptionMenu(
+            box, values=PROMPT_STYLES, variable=self.prompt_style_var,
+            fg_color="#0F172A", button_color="#334155",
+            command=lambda _: self._refresh_prompt_box()
+        ).pack(fill="x", padx=10, pady=(3, 6))
+
+        ctk.CTkLabel(box, text="Nhập chủ đề / nỗi đau người xem:", font=ctk.CTkFont(size=11), text_color="#D1D5DB").pack(anchor="w", padx=10)
+        self.prompt_topic_var = ctk.StringVar(value="Cách giữ im lặng khi bị hiểu lầm và áp lực tuổi 25")
+        topic_entry = ctk.CTkEntry(box, textvariable=self.prompt_topic_var, fg_color="#0F172A", border_color="#334155")
+        topic_entry.pack(fill="x", padx=10, pady=(3, 8))
+        topic_entry.bind("<KeyRelease>", lambda e: self._refresh_prompt_box())
+
+        ctk.CTkLabel(
+            parent, text="Dán đoạn Prompt dưới vào ChatGPT / Gemini / Claude:",
+            font=ctk.CTkFont(size=11, weight="bold"), text_color="#9CA3AF"
+        ).pack(anchor="w", padx=8, pady=(0, 3))
+
+        self.prompt_textbox = ctk.CTkTextbox(
+            parent, fg_color="#0D1321", border_width=1, border_color="#334155",
+            font=ctk.CTkFont(size=12), text_color="#E5E7EB", wrap="word"
+        )
+        self.prompt_textbox.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+
+        ctk.CTkButton(
+            parent, text="📋 COPY PROMPT (DÁN VÀO CHATGPT / GEMINI)", height=36,
+            fg_color="#F59E0B", hover_color="#D97706", text_color="#111827",
+            font=ctk.CTkFont(size=12, weight="bold"), command=self._copy_ai_prompt
+        ).pack(fill="x", padx=6, pady=(0, 6))
+
+    def _refresh_prompt_box(self):
+        prompt_str = build_viral_ai_prompt(
+            self.prompt_style_var.get(),
+            self.prompt_topic_var.get(),
+            self.var_infinite_loop.get(),
+        )
+        self.prompt_textbox.delete("1.0", "end")
+        self.prompt_textbox.insert("1.0", prompt_str)
+
+    def _copy_ai_prompt(self):
+        txt = self.prompt_textbox.get("1.0", "end").strip()
+        self.clipboard_clear()
+        self.clipboard_append(txt)
+        self._set_status("📋 Đã copy Prompt AI! Hãy dán vào ChatGPT hoặc Gemini rồi copy kịch bản về đây.")
+
+    # ---------------- TOGGLE HELPERS ----------------
+    def _on_bilingual_toggle(self):
+        self.reload_scenes()
+        self.update_preview()
+
+    def _on_series_toggle(self):
+        self.series_dur_menu.configure(state="normal" if self.var_series_split.get() else "disabled")
+
+    def _on_hide_wm_toggle(self):
+        self.hide_wm_slider.configure(state="normal" if self.var_hide_wm.get() else "disabled")
+        self.update_preview()
+
+    def _on_hide_wm_change(self, val):
+        self.lbl_hide_wm.configure(text=f"Mức phóng cắt góc dưới phải: {int(round(val * 100))}%")
+        self.update_preview()
+
+    def _on_dark_change(self, val):
+        self.lbl_dark.configure(text=f"Độ tối nền làm nổi chữ: {int(val * 100)}%")
+        self.update_preview()
+
+    def _on_pause_change(self, val):
+        self.lbl_pause.configure(text=f"Khoảng nghỉ ngấm câu: {val:.1f}s")
+
+    def _on_speed_change(self, val):
+        note = "Thấm sâu" if val < 0.97 else ("Nhanh" if val > 1.03 else "Bình thường")
+        self.lbl_voice_speed.configure(text=f"Tốc độ giọng: {val:.2f}x ({note})")
+
+    def _insert_script_tag(self, tag: str):
+        self.script_box.insert("insert", tag)
+
+    # ---------------- QUẢN LÝ PRESET KÊNH ----------------
+    def refresh_presets(self):
+        ensure_repo_folders()
+        self.preset_map.clear()
+        opts = ["-- Cấu hình mặc định --"]
+        for jf in sorted(PRESET_DIR.glob("*.json"), key=natural_key):
+            opts.append(jf.stem)
+            self.preset_map[jf.stem] = jf
+        self.preset_menu.configure(values=opts)
+
+    def save_channel_preset(self):
+        dlg = ctk.CTkInputDialog(text="Nhập tên Hồ Sơ Kênh cần lưu (vd: TramCamXuc):", title="Lưu Cấu Hình Kênh")
+        name = dlg.get_input()
+        if not name or not name.strip():
+            return
+        safe_name = re.sub(r'[\\/:*?"<>|]', "_", name.strip())
+        data = {
+            "voice": self.voice_var.get(),
+            "voice_speed": self.voice_speed_slider.get(),
+            "bgm": self.bgm_var.get(),
+            "bgm_vol": self.bgm_vol_slider.get(),
+            "aspect": self.aspect_var.get(),
+            "second_aspect": self.second_aspect_var.get(),
+            "layout": self.layout_var.get(),
+            "color_filter": self.color_filter_var.get(),
+            "atm": self.atm_var.get(),
+            "transition": self.transition_var.get(),
+            "intro_sfx": self.intro_sfx_var.get(),
+            "hook": self.hook_var.get(),
+            "cta_on": self.var_cta.get(),
+            "cta_text": self.cta_text_var.get(),
+            "sub_style": self.sub_style_var.get(),
+            "pbar": self.pbar_style_var.get(),
+            "watermark": self.watermark_var.get(),
+            "dark": self.dark_slider.get(),
+            "pause": self.pause_slider.get(),
+            "hide_wm": self.var_hide_wm.get(),
+            "hide_wm_pct": self.hide_wm_slider.get(),
+            "grain": self.var_grain.get(),
+            "letterbox": self.var_letterbox.get(),
+            "kenburns": self.var_kenburns.get(),
+            "denoise": self.var_denoise.get(),
+            "whisper": self.var_whisper.get(),
+            "export_thumb": self.var_export_thumb.get(),
+            "bilingual": self.var_bilingual.get(),
+            "infinite_loop": self.var_infinite_loop.get(),
+            "anti_shadowban": self.var_anti_shadowban.get(),
+            "series_split": self.var_series_split.get(),
+            "series_dur": self.series_dur_var.get(),
+        }
+        (PRESET_DIR / f"{safe_name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.refresh_presets()
+        self.preset_var.set(safe_name)
+        self._set_status(f"💾 Đã lưu cấu hình kênh '{safe_name}'!")
+
+    def on_select_preset(self, name: str):
+        if name not in self.preset_map:
+            return
+        try:
+            d = json.loads(self.preset_map[name].read_text(encoding="utf-8"))
+            if d.get("voice") in self.voice_option_map:
+                self.voice_var.set(d["voice"])
+            self.voice_speed_slider.set(d.get("voice_speed", 0.94))
+            self._on_speed_change(self.voice_speed_slider.get())
+            if d.get("bgm") in self.bgm_option_map:
+                self.bgm_var.set(d["bgm"])
+                self.on_select_bgm_repo(d["bgm"])
+            self.bgm_vol_slider.set(d.get("bgm_vol", 0.18))
+            self.lbl_bgm_vol.configure(text=f"Âm lượng nhạc nền: {int(self.bgm_vol_slider.get()*100)}%")
+            if d.get("aspect") in ASPECT_RATIOS:
+                self.aspect_var.set(d["aspect"])
+            if d.get("second_aspect") in SECOND_ASPECT_OPTIONS:
+                self.second_aspect_var.set(d["second_aspect"])
+            if d.get("layout") in LAYOUT_MODES:
+                self.layout_var.set(d["layout"])
+            if d.get("color_filter") in COLOR_FILTERS:
+                self.color_filter_var.set(d["color_filter"])
+            if d.get("atm") in ATMOSPHERE_EFFECTS:
+                self.atm_var.set(d["atm"])
+            if d.get("transition") in TRANSITION_STYLES:
+                self.transition_var.set(d["transition"])
+            if d.get("intro_sfx") in INTRO_SFX_OPTIONS:
+                self.intro_sfx_var.set(d["intro_sfx"])
+            self.hook_var.set(d.get("hook", ""))
+            self.var_cta.set(d.get("cta_on", True))
+            self.cta_text_var.set(d.get("cta_text", ""))
+            if d.get("sub_style") in SUB_STYLES:
+                self.sub_style_var.set(d["sub_style"])
+            if d.get("pbar") in PROGRESS_BAR_STYLES:
+                self.pbar_style_var.set(d["pbar"])
+            self.watermark_var.set(d.get("watermark", ""))
+            self.dark_slider.set(d.get("dark", 0.35))
+            self._on_dark_change(self.dark_slider.get())
+            self.pause_slider.set(d.get("pause", 0.5))
+            self._on_pause_change(self.pause_slider.get())
+            self.var_hide_wm.set(d.get("hide_wm", True))
+            self.hide_wm_slider.set(d.get("hide_wm_pct", 0.14))
+            self._on_hide_wm_change(self.hide_wm_slider.get())
+            self.var_grain.set(d.get("grain", True))
+            self.var_letterbox.set(d.get("letterbox", False))
+            self.var_kenburns.set(d.get("kenburns", True))
+            self.var_denoise.set(d.get("denoise", True))
+            self.var_whisper.set(d.get("whisper", True))
+            self.var_export_thumb.set(d.get("export_thumb", True))
+            self.var_bilingual.set(d.get("bilingual", False))
+            self.var_infinite_loop.set(d.get("infinite_loop", False))
+            self.var_anti_shadowban.set(d.get("anti_shadowban", True))
+            self.var_series_split.set(d.get("series_split", False))
+            if d.get("series_dur") in SERIES_DURATION_OPTIONS:
+                self.series_dur_var.set(d["series_dur"])
+            self._on_series_toggle()
+            self.reload_scenes()
+            self._set_status(f"✓ Đã nạp hồ sơ kênh '{name}'.")
+        except Exception as e:
+            messagebox.showerror("Lỗi nạp kênh", str(e))
+
+    def delete_channel_preset(self):
+        name = self.preset_var.get()
+        if name in self.preset_map:
+            self.preset_map[name].unlink(missing_ok=True)
+            self.preset_var.set("-- Cấu hình mặc định --")
+            self.refresh_presets()
+
+    # ---------------- TRENDING ONLINE & 1-CLICK DOWNLOAD ----------------
+    def jump_to_trending_tab(self):
+        self.right_tabs.set("🔥 Nhạc Trending")
+        self.check_and_load_trending_async()
+
+    def open_tiktok_trending_search(self):
+        if not self.is_online:
+            return
+        q = urllib.parse.quote_plus(TRENDING_MOODS[self.trend_mood_var.get()])
+        webbrowser.open(f"https://www.tiktok.com/search?q={q}")
+
+    def check_and_load_trending_async(self):
+        self.lbl_net_status.configure(text="⏳ Đang tìm nhạc trending (nếu có mạng)...", text_color="#F59E0B")
+        threading.Thread(target=self._trending_worker, args=(self.trend_mood_var.get(),), daemon=True).start()
+
+    def _trending_worker(self, mood_key: str):
+        online = check_internet_connection()
+        self.is_online = online
+        if not online:
+            self.after(0, self._render_offline_trending_state)
+            return
+        items = fetch_trending_music_online(TRENDING_MOODS[mood_key], limit=12)
+        self.after(0, lambda: self._render_trending_results(items))
+
+    def _render_offline_trending_state(self):
+        for w in self.trending_scroll.winfo_children():
+            w.destroy()
+        self.lbl_net_status.configure(text="⚪ Không có Internet — Phần gợi ý nhạc tạm nghỉ", text_color="#9CA3AF")
+        ctk.CTkLabel(
+            self.trending_scroll,
+            text="Chế độ Offline hoàn toàn đang bật.\nPhần gợi ý nhạc chỉ tự chạy khi có Internet.\n\nMọi tính năng tạo giọng AI & xuất video vẫn hoạt động 100%.",
+            font=ctk.CTkFont(size=12), text_color="#6B7280", justify="center",
+        ).pack(pady=40, padx=16)
+
+    def _render_trending_results(self, items):
+        for w in self.trending_scroll.winfo_children():
+            w.destroy()
+        if not items:
+            self.lbl_net_status.configure(text="🟢 Đang Online (Thử bấm lại để làm mới)", text_color="#10B981")
+            return
+        self.lbl_net_status.configure(text=f"🟢 Đang Online • {len(items)} gợi ý viral", text_color="#10B981")
+
+        for idx, it in enumerate(items):
+            card = ctk.CTkFrame(self.trending_scroll, fg_color="#182032", corner_radius=8)
+            card.pack(fill="x", pady=4, padx=4)
+
+            ctk.CTkLabel(
+                card, text=f"{idx+1}. {it['title']}",
+                font=ctk.CTkFont(size=12, weight="bold"), text_color="#F3F4F6",
+                wraplength=290, justify="left", anchor="w",
+            ).pack(fill="x", padx=10, pady=(8, 2))
+
+            meta_parts = [f"👤 {it['channel']}", f"🔥 {it['views']}"]
+            if it["duration"]:
+                meta_parts.append(f"⏱️ {it['duration']}")
+            ctk.CTkLabel(card, text="  •  ".join(meta_parts), font=ctk.CTkFont(size=11), text_color="#9CA3AF", anchor="w").pack(fill="x", padx=10, pady=(0, 6))
+
+            act = ctk.CTkFrame(card, fg_color="transparent")
+            act.pack(fill="x", padx=10, pady=(0, 8))
+            url = it["url"]
+
+            if it["source"] == "YouTube":
+                dl_btn = ctk.CTkButton(
+                    act, text="⬇ Tải về Kho", width=102, height=26, fg_color="#059669", hover_color="#047857",
+                    font=ctk.CTkFont(size=11, weight="bold"),
+                )
+                dl_btn.configure(command=lambda u=url, b=dl_btn: self._download_trending_audio(u, b))
+                dl_btn.pack(side="left", padx=(0, 4))
+
+            ctk.CTkButton(
+                act, text="▶ Mở Link", height=26, fg_color="#2563EB", hover_color="#1D4ED8",
+                font=ctk.CTkFont(size=11, weight="bold"), command=lambda u=url: webbrowser.open(u),
+            ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+            ctk.CTkButton(
+                act, text="📋 Copy", width=62, height=26, fg_color="#374151", hover_color="#4B5563",
+                font=ctk.CTkFont(size=11), command=lambda u=url, t=it["title"]: self._copy_trending_link(u, t),
+            ).pack(side="right")
+
+    def _download_trending_audio(self, url: str, btn: ctk.CTkButton):
+        btn.configure(state="disabled", text="⏳ Đang tải...")
+        threading.Thread(target=self._download_yt_worker, args=(url, btn), daemon=True).start()
+
+    def _download_yt_worker(self, url: str, btn: ctk.CTkButton):
+        ff_dir = Path(tempfile.mkdtemp(prefix="daoly_ytff_"))
+        try:
+            try:
+                import yt_dlp
+            except ImportError:
+                raise RuntimeError("Chưa cài 'yt-dlp'. Hãy chạy lại file CAI_DAT_1_CLICK.bat!")
+
+            shutil.copy2(self.ffmpeg_exe, ff_dir / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
+
+            ydl_opts = {
+                "format": "bestaudio/best",
+                "outtmpl": str(BGM_REPO_DIR / "%(title).60s.%(ext)s"),
+                "ffmpeg_location": str(ff_dir),
+                "quiet": True,
+                "no_warnings": True,
+                "noplaylist": True,
+                "postprocessors": [{
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "192",
+                }],
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                raw_fn = Path(ydl.prepare_filename(info)).with_suffix(".mp3")
+
+            def _done():
+                self.refresh_bgm_repo()
+                if raw_fn.exists():
+                    lbl = f"🎵 {raw_fn.name}"
+                    if lbl in self.bgm_option_map:
+                        self.bgm_var.set(lbl)
+                        self.on_select_bgm_repo(lbl)
+                self._set_status(f"✓ Đã tải nhạc vào Kho_Nhac_Nen: {raw_fn.name}")
+                btn.configure(state="normal", text="✓ Đã tải")
+
+            self.after(0, _done)
+        except Exception as e:
+            err = str(e)
+            self.after(0, lambda: messagebox.showerror("Lỗi tải nhạc", err))
+            self.after(0, lambda: btn.configure(state="normal", text="⬇ Tải về Kho"))
+        finally:
+            shutil.rmtree(ff_dir, ignore_errors=True)
+
+    def _copy_trending_link(self, url: str, title: str):
+        self.clipboard_clear()
+        self.clipboard_append(url)
+        self._set_status(f"📋 Đã copy link: {title[:45]}...")
+
+    # ---------------- POPUP CAPTION & BATCH ----------------
+    def open_caption_popup(self):
+        lines = self._get_script_lines()
+        cap = generate_viral_caption(
+            self.hook_var.get(), lines, self.color_filter_var.get(),
+            self.watermark_var.get().strip(), self.var_bilingual.get()
+        )
+        win = ctk.CTkToplevel(self)
+        win.title("✍️ Caption & Hashtag Viral Gợi Ý")
+        win.geometry("560x420")
+        win.configure(fg_color="#0B0F19")
+        win.grab_set()
+
+        ctk.CTkLabel(win, text="✍️ CAPTION & HASHTAG CHUẨN TIKTOK / SHORTS / REELS", font=ctk.CTkFont(size=14, weight="bold"), text_color="#F59E0B").pack(anchor="w", padx=16, pady=(14, 6))
+        tb = ctk.CTkTextbox(win, fg_color="#111827", font=ctk.CTkFont(size=13), wrap="word")
+        tb.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+        tb.insert("1.0", cap)
+
+        def _cp():
+            self.clipboard_clear()
+            self.clipboard_append(tb.get("1.0", "end").strip())
+            self._set_status("📋 Đã copy Caption + Hashtag!")
+            win.destroy()
+
+        ctk.CTkButton(
+            win, text="📋 COPY TOÀN BỘ CAPTION", height=38, fg_color="#F59E0B", hover_color="#D97706",
+            text_color="#111827", font=ctk.CTkFont(size=13, weight="bold"), command=_cp
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
+    def open_batch_window(self):
+        BatchRenderWindow(self)
+
+    # ---------------- QUẢN LÝ KHO GIỌNG MẪU, NHẠC & MEDIA ----------------
+    def refresh_voice_repo(self):
+        ensure_repo_folders()
+        self.voice_option_map.clear()
+        options = []
+        voice_files = sorted([p for p in VOICE_REPO_DIR.rglob("*") if p.is_file() and p.suffix.lower() in AUD_EXTS], key=natural_key)
+        for vf in voice_files:
+            label = f"🎙️ Clone giọng: {vf.relative_to(VOICE_REPO_DIR)}"
+            options.append(label)
+            self.voice_option_map[label] = ("clone", vf)
+        for label, preset_id in PRESET_AI_VOICES:
+            options.append(label)
+            self.voice_option_map[label] = ("preset", preset_id)
+        self.voice_menu.configure(values=options)
+        if self.voice_var.get() not in self.voice_option_map:
+            self.voice_var.set(options[0])
+
+    def pick_external_voice(self):
+        file = filedialog.askopenfilename(title="Chọn file giọng mẫu (.mp3, .wav, .m4a)", filetypes=[("Audio", "*.mp3 *.wav *.m4a *.ogg *.flac")])
+        if file:
+            fp = Path(file)
+            label = f"🎙️ Clone ngoài kho: {fp.name}"
+            self.voice_option_map[label] = ("clone", fp)
+            vals = list(self.voice_menu.cget("values"))
+            if label not in vals:
+                vals.insert(0, label)
+                self.voice_menu.configure(values=vals)
+            self.voice_var.set(label)
+
+    def refresh_bgm_repo(self):
+        ensure_repo_folders()
+        self.bgm_option_map.clear()
+        options = ["(Không dùng nhạc nền)"]
+        self.bgm_option_map["(Không dùng nhạc nền)"] = None
+        for bf in sorted([p for p in BGM_REPO_DIR.iterdir() if p.is_file() and p.suffix.lower() in AUD_EXTS], key=natural_key):
+            label = f"🎵 {bf.name}"
+            options.append(label)
+            self.bgm_option_map[label] = bf
+        self.bgm_menu.configure(values=options)
+        if self.bgm_var.get() not in self.bgm_option_map:
+            self.bgm_var.set(options[0])
+            self.bgm_path = None
+
+    def on_select_bgm_repo(self, choice: str):
+        self.bgm_path = self.bgm_option_map.get(choice, None)
+
+    def pick_bgm_file(self):
+        file = filedialog.askopenfilename(title="Chọn Nhạc Nền", filetypes=[("Audio", "*.mp3 *.wav *.m4a *.ogg *.flac")])
+        if file:
+            fp = Path(file)
+            label = f"🎵 {fp.name}"
+            self.bgm_option_map[label] = fp
+            vals = list(self.bgm_menu.cget("values"))
+            if label not in vals:
+                vals.append(label)
+                self.bgm_menu.configure(values=vals)
+            self.bgm_var.set(label)
+            self.bgm_path = fp
+
+    def pick_image_folder(self):
+        folder = filedialog.askdirectory(title="Chọn Folder chứa Ảnh hoặc Video ngắn (.mp4)")
+        if folder:
+            self.img_dir = Path(folder)
+            self.scene_overrides.clear()
+            cnt = len([p for p in self.img_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS])
+            self.lbl_img_dir.configure(text=f"{self.img_dir.name} ({cnt} file)", text_color="#10B981")
+            self.reload_scenes()
+
+    def clear_script(self):
+        self.script_box.delete("1.0", "end")
+        self.reload_scenes()
+
+    def _get_script_lines(self):
+        raw_lines = [ln.strip() for ln in self.script_box.get("1.0", "end").splitlines() if ln.strip()]
+        # Nếu người dùng dán nguyên mẫu từ ChatGPT có dòng đầu "HOOK: ..." thì tự động tách vào ô Hook
+        cleaned = []
+        hook_extracted = None
+        for ln in raw_lines:
+            if ln.upper().startswith("HOOK:"):
+                hook_extracted = ln[5:].strip()
+            else:
+                cleaned.append(ln)
+        if hook_extracted is not None:
+            self.hook_var.set(hook_extracted)
+            self.script_box.delete("1.0", "end")
+            self.script_box.insert("1.0", "\n".join(cleaned))
+        return cleaned
+
+    def _get_media_pil_image(self, media_path: Path) -> Image.Image:
+        if media_path.suffix.lower() in IMG_EXTS:
+            return Image.open(media_path).convert("RGB")
+        key = str(media_path)
+        if key in self.video_frame_cache:
+            return self.video_frame_cache[key].copy()
+        tmp_f = Path(tempfile.gettempdir()) / f"daoly_vthumb_{abs(hash(key))}.jpg"
+        try:
+            subprocess.run([
+                self.ffmpeg_exe, "-y", "-i", str(media_path), "-vframes", "1", "-q:v", "3", str(tmp_f)
+            ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+            im = Image.open(tmp_f).convert("RGB")
+            self.video_frame_cache[key] = im
+            return im.copy()
+        except Exception:
+            return Image.new("RGB", (540, 960), (30, 42, 68))
+
+    # ---------------- TTS ENGINE + TỐC ĐỘ + NGẮT NGHỈ ----------------
+    def _ensure_tts_engine(self):
+        with self.tts_lock:
+            if self.tts_engine is None:
+                self._set_status("Đang khởi động AI Giọng Đọc Offline (VieNeu-TTS)...")
+                try:
+                    from vieneu import Vieneu
+                except ImportError:
+                    raise RuntimeError("Chưa cài thư viện 'vieneu'. Hãy chạy lại file CAI_DAT_1_CLICK.bat!")
+                self.tts_engine = Vieneu()
+        return self.tts_engine
+
+    def _prepare_clean_ref_wav(self, src_audio: Path, temp_dir: Path) -> Path:
+        ref_wav = temp_dir / "ref_voice_8s.wav"
+        subprocess.run([
+            self.ffmpeg_exe, "-y", "-i", str(src_audio),
+            "-t", "8", "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(ref_wav)
+        ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+        return ref_wav
+
+    def _enroll_or_get_voice_arg(self, tts, voice_spec, temp_dir: Path):
+        mode, val = voice_spec
+        if mode == "preset":
+            return {"voice": val}
+        clean_ref = self._prepare_clean_ref_wav(val, temp_dir)
+        denoise_on = self.var_denoise.get()
+        try:
+            try:
+                tts.remove_voice("_active_clone")
+            except Exception:
+                pass
+            tts.add_voice("_active_clone", str(clean_ref), denoise=denoise_on)
+            return {"voice": "_active_clone"}
+        except Exception:
+            return {"ref_audio": str(clean_ref), "denoise": denoise_on}
+
+    def _synthesize_sentence_to_wav(self, tts, tts_kwargs, raw_text: str, speed: float, out_wav: Path, temp_dir: Path, idx: int):
+        vi_only, _ = split_bilingual_line(raw_text, bilingual_enabled=True)
+        parts = re.split(r"(\[ngừng\s*[\d.]+\s*s?\])", vi_only, flags=re.IGNORECASE)
+        seg_files = []
+        for p_idx, part in enumerate(parts):
+            part = part.strip()
+            if not part:
+                continue
+            m_pause = re.match(r"\[ngừng\s*([\d.]+)\s*s?\]", part, flags=re.IGNORECASE)
+            seg_wav = temp_dir / f"tts_part_{idx}_{p_idx}.wav"
+            if m_pause:
+                p_dur = min(5.0, max(0.1, float(m_pause.group(1))))
+                subprocess.run([
+                    self.ffmpeg_exe, "-y", "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={p_dur:.3f}",
+                    "-c:a", "pcm_s16le", str(seg_wav)
+                ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                seg_files.append(seg_wav)
+            else:
+                spoken_txt = clean_text_for_tts(part)
+                if not spoken_txt:
+                    continue
+                raw_sub = temp_dir / f"tts_raw_{idx}_{p_idx}.wav"
+                audio_arr = tts.infer(spoken_txt, **tts_kwargs)
+                tts.save(audio_arr, str(raw_sub))
+                af_chain = "aresample=44100"
+                if abs(speed - 1.0) > 0.002:
+                    af_chain = f"atempo={speed:.4f},aresample=44100"
+                subprocess.run([
+                    self.ffmpeg_exe, "-y", "-i", str(raw_sub), "-af", af_chain, "-ac", "1", "-c:a", "pcm_s16le", str(seg_wav)
+                ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                seg_files.append(seg_wav)
+
+        if not seg_files:
+            subprocess.run([
+                self.ffmpeg_exe, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=1.0",
+                "-c:a", "pcm_s16le", str(out_wav)
+            ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+        elif len(seg_files) == 1:
+            shutil.copy2(seg_files[0], out_wav)
+        else:
+            lst = temp_dir / f"tts_list_{idx}.txt"
+            lst.write_text("\n".join(f"file '{p.name}'" for p in seg_files), encoding="utf-8")
+            subprocess.run([
+                self.ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out_wav)
+            ], check=True, cwd=str(temp_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+
+    def test_selected_voice(self, single_text: str = None):
+        if self.is_rendering:
+            return
+        voice_choice = self.voice_var.get()
+        if voice_choice not in self.voice_option_map:
+            messagebox.showwarning("Chưa chọn giọng", "Hãy chọn một file giọng mẫu trong Kho_Giong_Doc!")
+            return
+        lines = self._get_script_lines()
+        sample_text = single_text or (lines[0] if lines else "Đừng bao giờ giải thích bản thân với người không muốn hiểu bạn.")
+        self.btn_test_voice.configure(state="disabled", text="⏳ Đang đọc...")
+        threading.Thread(
+            target=self._test_voice_worker,
+            args=(self.voice_option_map[voice_choice], sample_text, self.voice_speed_slider.get()),
+            daemon=True,
+        ).start()
+
+    def _test_voice_worker(self, voice_spec, text: str, speed: float):
+        temp_dir = Path(tempfile.mkdtemp(prefix="daoly_test_"))
+        try:
+            tts = self._ensure_tts_engine()
+            self._set_status("AI đang học chất giọng mẫu và đọc thử...")
+            kwargs = self._enroll_or_get_voice_arg(tts, voice_spec, temp_dir)
+            out_test = BASE_DIR / "_nghe_thu_giong.wav"
+            self._synthesize_sentence_to_wav(tts, kwargs, text, speed, out_test, temp_dir, 0)
+            self._set_status("🔊 Đang phát thử giọng đọc vừa tạo!")
+            if sys.platform == "win32":
+                winsound.PlaySound(str(out_test), winsound.SND_FILENAME | winsound.SND_ASYNC)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["afplay", str(out_test)])
+        except Exception as e:
+            err = str(e)
+            self._set_status(f"Lỗi nghe thử: {err[:70]}")
+            self.after(0, lambda: messagebox.showerror("Lỗi Tạo Giọng Thử", err))
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            self.after(0, lambda: self.btn_test_voice.configure(state="normal", text="🔊 Nghe thử"))
+
+    # ---------------- GHÉP & SỬA TỪNG CẢNH ----------------
+    def _change_scene_media(self, idx: int):
+        file = filedialog.askopenfilename(
+            title=f"Chọn Ảnh hoặc Video riêng cho Cảnh {idx+1}",
+            filetypes=[("Ảnh & Video", "*.jpg *.jpeg *.png *.webp *.mp4 *.mov *.webm *.mkv")]
+        )
+        if file:
+            self.scene_overrides[idx] = Path(file)
+            self.preview_scene_idx = idx
+            self.reload_scenes()
+
+    def _select_preview_scene(self, idx: int):
+        self.preview_scene_idx = idx
+        self.update_preview()
+
+    def reload_scenes(self):
+        for w in self.scene_scroll.winfo_children():
+            w.destroy()
+        self.scenes.clear()
+
+        lines = self._get_script_lines()
+        if not lines:
+            self.lbl_match_info.configure(text="Ô kịch bản đang trống. Hãy dán kịch bản vào!")
+            self.update_preview()
+            return
+
+        media_list = []
+        if self.img_dir and self.img_dir.exists():
+            media_list = sorted([p for p in self.img_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS], key=natural_key)
+
+        if not media_list and not self.scene_overrides:
+            self.lbl_match_info.configure(text=f"Đã nhận {len(lines)} câu kịch bản. Hãy chọn Folder Ảnh/Video!")
+            for ln in lines:
+                self.scenes.append({"media": None, "text": ln})
+            self.update_preview()
+            return
+
+        for i, ln in enumerate(lines):
+            m_path = self.scene_overrides.get(i) or (media_list[i % len(media_list)] if media_list else None)
+            self.scenes.append({"media": m_path, "text": ln})
+
+            card = ctk.CTkFrame(self.scene_scroll, fg_color="#182032", corner_radius=8)
+            card.pack(fill="x", pady=3, padx=4)
+
+            if m_path:
+                try:
+                    thumb = self._get_media_pil_image(m_path)
+                    thumb.thumbnail((52, 52))
+                    ctk_thumb = ctk.CTkImage(light_image=thumb, dark_image=thumb, size=(44, 44))
+                    lbl_img = ctk.CTkLabel(card, image=ctk_thumb, text="")
+                    lbl_img.image = ctk_thumb
+                    lbl_img.pack(side="left", padx=6, pady=5)
+                except Exception:
+                    pass
+
+            info_col = ctk.CTkFrame(card, fg_color="transparent")
+            info_col.pack(side="left", fill="both", expand=True, pady=4)
+            is_vid = m_path and m_path.suffix.lower() in VID_EXTS
+            tag_type = "🎬 VIDEO" if is_vid else "🖼️ ẢNH"
+            m_name = m_path.name if m_path else "Chưa có"
+            ctk.CTkLabel(
+                info_col, text=f"Cảnh {i+1} [{tag_type}]: {m_name}",
+                font=ctk.CTkFont(size=11, weight="bold"), text_color="#F3F4F6",
+            ).pack(anchor="w")
+
+            vi_part, en_part = split_bilingual_line(ln, self.var_bilingual.get())
+            plain_ln = clean_plain_subtitle(vi_part)
+            disp = f'"{plain_ln[:48]}..."' if len(plain_ln) > 48 else f'"{plain_ln}"'
+            if en_part:
+                disp += f"  [EN: {en_part[:28]}...]"
+            ctk.CTkLabel(info_col, text=disp, font=ctk.CTkFont(size=11), text_color="#9CA3AF").pack(anchor="w")
+
+            ops = ctk.CTkFrame(card, fg_color="transparent")
+            ops.pack(side="right", padx=6)
+            ctk.CTkButton(ops, text="👁️", width=28, height=26, fg_color="#1F2937", hover_color="#374151",
+                          command=lambda idx=i: self._select_preview_scene(idx)).pack(side="left", padx=2)
+            ctk.CTkButton(ops, text="Đổi", width=38, height=26, fg_color="#2563EB", hover_color="#1D4ED8",
+                          font=ctk.CTkFont(size=10), command=lambda idx=i: self._change_scene_media(idx)).pack(side="left", padx=2)
+            ctk.CTkButton(ops, text="🔊", width=28, height=26, fg_color="#7C3AED", hover_color="#6D28D9",
+                          command=lambda t=ln: self.test_selected_voice(t)).pack(side="left", padx=2)
+
+        if self.preview_scene_idx >= len(self.scenes):
+            self.preview_scene_idx = 0
+        self.lbl_match_info.configure(text=f"✓ Đã ghép {len(self.scenes)} câu kịch bản (Ảnh & Video Google Flow)")
+        self.update_preview()
+
+    # ---------------- LIVE PREVIEW & AUTO THUMBNAIL ----------------
+    def _apply_preview_color_filter(self, img: Image.Image) -> Image.Image:
+        cf = self.color_filter_var.get()
+        if "Đen Trắng" in cf:
+            img = ImageOps.grayscale(img).convert("RGB")
+            img = ImageEnhance.Contrast(img).enhance(1.25)
+        elif "Vintage Amber" in cf:
+            tint = Image.new("RGB", img.size, (220, 165, 95))
+            img = Image.blend(img, tint, 0.16)
+            img = ImageEnhance.Contrast(img).enhance(1.08)
+        elif "Moody Teal" in cf:
+            img = ImageEnhance.Color(img).enhance(0.72)
+            tint = Image.new("RGB", img.size, (35, 95, 130))
+            img = Image.blend(img, tint, 0.18)
+        elif "Golden Sunset" in cf:
+            tint = Image.new("RGB", img.size, (240, 145, 70))
+            img = Image.blend(img, tint, 0.18)
+            img = ImageEnhance.Color(img).enhance(1.15)
+        elif "Matte Film" in cf:
+            img = ImageEnhance.Color(img).enhance(0.85)
+            tint = Image.new("RGB", img.size, (45, 42, 38))
+            img = Image.blend(img, tint, 0.12)
+        return img
+
+    def _compose_frame_pil(self, media_path: Path, pw: int, ph: int, hook_txt: str, sample_sub: str, for_thumbnail: bool = False):
+        src_img = self._get_media_pil_image(media_path) if media_path else Image.new("RGB", (pw, ph), (32, 46, 72))
+
+        if self.var_hide_wm.get():
+            cut = self.hide_wm_slider.get()
+            cw = max(20, int(src_img.width * (1.0 - cut)))
+            ch = max(20, int(src_img.height * (1.0 - cut)))
+            src_img = src_img.crop((0, 0, cw, ch))
+
+        def crop_fill(im, tw, th):
+            sr, dr = im.width / im.height, tw / th
+            if sr > dr:
+                nw = int(im.height * dr)
+                lf = (im.width - nw) // 2
+                im = im.crop((lf, 0, lf + nw, im.height))
+            else:
+                nh = int(im.width / dr)
+                tp = (im.height - nh) // 2
+                im = im.crop((0, tp, im.width, tp + nh))
+            return im.resize((tw, th), Image.Resampling.LANCZOS)
+
+        if "Blur BG Frame" in self.layout_var.get():
+            bg = crop_fill(src_img, pw, ph).filter(ImageFilter.GaussianBlur(radius=14 if not for_thumbnail else 26))
+            bg = ImageEnhance.Brightness(bg).enhance(0.62)
+            max_fw, max_fh = int(pw * 0.86), int(ph * 0.52)
+            sc = min(max_fw / src_img.width, max_fh / src_img.height)
+            fw, fh = max(40, int(src_img.width * sc)), max(40, int(src_img.height * sc))
+            fg = src_img.resize((fw, fh), Image.Resampling.LANCZOS)
+            canvas = bg.copy()
+            x0, y0 = (pw - fw) // 2, (ph - fh) // 2 - int(ph * 0.02)
+            draw_b = ImageDraw.Draw(canvas)
+            bw = 2 if not for_thumbnail else 5
+            draw_b.rectangle([x0 - bw, y0 - bw, x0 + fw + bw, y0 + fh + bw], fill=(245, 158, 11))
+            canvas.paste(fg, (x0, y0))
+        else:
+            canvas = crop_fill(src_img, pw, ph)
+
+        canvas = self._apply_preview_color_filter(canvas)
+        darkness = 1.0 - self.dark_slider.get()
+        canvas = ImageEnhance.Brightness(canvas).enhance(darkness)
+        draw = ImageDraw.Draw(canvas)
+
+        if not for_thumbnail:
+            atm = self.atm_var.get()
+            if "Mưa Rơi" in atm:
+                for k in range(18):
+                    rx = int(((k * 47 + 19) % 100) / 100 * pw)
+                    ry = int(((k * 73 + 11) % 100) / 100 * ph)
+                    draw.line([(rx, ry), (rx, ry + 18)], fill=(190, 210, 230), width=1)
+            elif "Bụi Vàng" in atm:
+                for k in range(20):
+                    dx = int(((k * 53 + 17) % 100) / 100 * pw)
+                    dy = int(((k * 67 + 29) % 100) / 100 * ph)
+                    r = 2 if k % 2 == 0 else 1
+                    draw.ellipse([dx - r, dy - r, dx + r, dy + r], fill=(255, 215, 110))
+
+        if self.var_letterbox.get():
+            bar_h = int(ph * 0.065)
+            draw.rectangle([0, 0, pw, bar_h], fill=(0, 0, 0))
+            draw.rectangle([0, ph - bar_h, pw, ph], fill=(0, 0, 0))
+
+        if hook_txt:
+            f_hook = load_pil_font(max(13, int(24 * pw / 360)), bold=True)
+            if for_thumbnail:
+                draw.rectangle([int(pw * 0.05), int(ph * 0.38), int(pw * 0.95), int(ph * 0.54)], fill=(0, 0, 0))
+                draw.text((pw // 2, int(ph * 0.46)), hook_txt[:34], fill=(245, 158, 11), font=f_hook, anchor="mm")
+            else:
+                draw.rectangle([16, int(ph * 0.12), pw - 16, int(ph * 0.22)], fill=(0, 0, 0))
+                draw.text((pw // 2, int(ph * 0.17)), hook_txt[:34], fill=(245, 158, 11), font=f_hook, anchor="mm")
+
+        if not for_thumbnail and sample_sub:
+            style = SUB_STYLES[self.sub_style_var.get()]
+            scale = pw / 1080.0
+            vi_part, en_part = split_bilingual_line(sample_sub, self.var_bilingual.get())
+            tagged = parse_tagged_subtitle_words(vi_part)
+            plain = " ".join(w for w, _ in tagged)
+            if style["upper"]:
+                plain = plain.upper()
+            f_sub = load_pil_font(max(12, int(style["size"] * scale * 0.85)), bold=True)
+            sub_lines = [plain[:28], plain[28:56]]
+            y_pos = int(ph * 0.69) if en_part else int(ph * 0.72)
+            for ln in sub_lines:
+                if not ln.strip():
+                    continue
+                draw.text((pw // 2 + 2, y_pos + 2), ln.strip(), fill=(0, 0, 0), font=f_sub, anchor="mm")
+                draw.text((pw // 2, y_pos), ln.strip(), fill=(255, 215, 0), font=f_sub, anchor="mm")
+                y_pos += int(24 * pw / 300)
+
+            if en_part:
+                f_en = load_pil_font(max(10, int(style["size"] * scale * 0.50)), italic=True)
+                draw.text((pw // 2 + 1, y_pos + 11), en_part[:38], fill=(0, 0, 0), font=f_en, anchor="mm")
+                draw.text((pw // 2, y_pos + 10), en_part[:38], fill=(225, 230, 240), font=f_en, anchor="mm")
+
+        wm = self.watermark_var.get().strip()
+        if wm:
+            f_wm = load_pil_font(max(10, int(13 * pw / 300)))
+            draw.text((pw // 2, int(ph * 0.91)), wm, fill=(210, 210, 210), font=f_wm, anchor="mm")
+
+        if not for_thumbnail:
+            pbar_cfg = PROGRESS_BAR_STYLES[self.pbar_style_var.get()]
+            if pbar_cfg:
+                _, rgb_col, pos = pbar_cfg
+                if pos == "top":
+                    draw.rectangle([0, 0, int(pw * 0.65), 6], fill=rgb_col)
+                else:
+                    draw.rectangle([0, ph - 6, int(pw * 0.65), ph], fill=rgb_col)
+
+        return canvas
+
+    def update_preview(self):
+        target_w, target_h = ASPECT_RATIOS[self.aspect_var.get()]
+        max_h = 480
+        scale = max_h / target_h
+        pw, ph = int(target_w * scale), int(target_h * scale)
+
+        idx = min(self.preview_scene_idx, len(self.scenes) - 1) if self.scenes else 0
+        m_path = self.scenes[idx]["media"] if (self.scenes and self.scenes[idx].get("media")) else None
+        sample_sub = self.scenes[idx]["text"] if self.scenes else "Cuộc sống không đợi ai hết, hãy trân trọng từng khoảnh khắc."
+
+        canvas = self._compose_frame_pil(m_path, pw, ph, self.hook_var.get().strip(), sample_sub, for_thumbnail=False)
+        ctk_prev = ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(pw, ph))
+        self.preview_label.configure(image=ctk_prev)
+        self.preview_label.image = ctk_prev
+
+    # ---------------- RENDER ENGINE ----------------
+    def start_render(self):
+        if self.is_rendering:
+            self.cancel_flag = True
+            self.lbl_status.configure(text="Đang hủy tiến trình...")
+            return
+
+        self.reload_scenes()
+        if not self.scenes or not self.scenes[0].get("media"):
+            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn Folder Ảnh/Video và dán Kịch Bản trước khi xuất!")
+            return
+
+        voice_choice = self.voice_var.get()
+        if voice_choice not in self.voice_option_map:
+            messagebox.showwarning("Thiếu giọng mẫu", "Vui lòng chọn một giọng đọc trong Kho_Giong_Doc!")
+            return
+
+        out_file = filedialog.asksaveasfilename(
+            title="Lưu Video Viral", defaultextension=".mp4", initialfile="DaoLy_Viral.mp4",
+            filetypes=[("MP4 Video", "*.mp4")],
+        )
+        if not out_file:
+            return
+
+        self.is_rendering = True
+        self.cancel_flag = False
+        self.btn_export.configure(text="⏹ DỪNG XUẤT", fg_color="#DC2626", hover_color="#B91C1C", text_color="#FFFFFF")
+        threading.Thread(
+            target=self._single_render_thread,
+            args=(Path(out_file), self.voice_option_map[voice_choice]),
+            daemon=True,
+        ).start()
+
+    def _single_render_thread(self, out_file: Path, voice_spec):
+        try:
+            outputs = self.render_job_sync(
+                out_file=out_file,
+                voice_spec=voice_spec,
+                scenes_override=None,
+                hook_override=None,
+                status_cb=self._set_status,
+                cancel_check=lambda: self.cancel_flag,
+            )
+            self._set_status(f"🎉 Hoàn tất! Đã lưu {len(outputs)} file tại {out_file.parent.name}/", 1.0)
+            msg = "\n".join(str(p) for p in outputs)
+            self.after(0, lambda: messagebox.showinfo("Xuất Video Thành Công!", f"Đã xuất xong:\n{msg}"))
+        except InterruptedError:
+            self._set_status("Đã hủy bởi người dùng.", 0.0)
+        except Exception as e:
+            err_msg = str(e)
+            self._set_status(f"Lỗi: {err_msg[:80]}", 0.0)
+            self.after(0, lambda: messagebox.showerror("Lỗi Xuất Video", f"Chi tiết:\n{err_msg}"))
+        finally:
+            self.after(0, self._reset_export_btn)
+
+    def _set_status(self, text: str, progress: float = None):
+        def _u():
+            self.lbl_status.configure(text=text)
+            if progress is not None:
+                self.progress.set(max(0.0, min(1.0, progress)))
+        self.after(0, _u)
+
+    def _get_whisper_words(self, audio_path: Path):
+        if not self.var_whisper.get():
+            return []
+        try:
+            if self.whisper_model is None:
+                from faster_whisper import WhisperModel
+                self.whisper_model = WhisperModel("base", device="auto", compute_type="int8")
+            segments, _ = self.whisper_model.transcribe(str(audio_path), language="vi", word_timestamps=True)
+            words = []
+            for seg in segments:
+                if seg.words:
+                    for w in seg.words:
+                        wt = w.word.strip()
+                        if wt:
+                            words.append((wt, float(w.start), float(w.end)))
+            return words
+        except Exception:
+            return []
+
+    def _distribute_tagged_words(self, tagged_words, start_t: float, end_t: float):
+        if not tagged_words:
+            return []
+        total_chars = sum(max(1, len(w)) for w, _ in tagged_words)
+        span = max(0.2, end_t - start_t)
+        res, cursor = [], start_t
+        for w, is_kw in tagged_words:
+            wdur = span * (max(1, len(w)) / total_chars)
+            res.append((w, is_kw, cursor, cursor + wdur))
+            cursor += wdur
+        return res
+
+    def _build_ass_file(
+        self, ass_path: Path, w: int, h: int, scene_timings, total_dur: float,
+        hook_txt: str, cta_dur: float, cta_text: str, series_badge: str = ""
+    ):
+        style_cfg = SUB_STYLES[self.sub_style_var.get()]
+        font_name = style_cfg["font"]
+        font_size = int(style_cfg["size"] * (w / 1080.0))
+        en_size = int(font_size * 0.54)
+        hook_size = int(66 * (w / 1080.0))
+        cta_size = int(58 * (w / 1080.0))
+        wm_size = int(34 * (w / 1080.0))
+        badge_size = int(42 * (w / 1080.0))
+
+        has_bilingual = self.var_bilingual.get()
+        margin_v_vi = int(h * 0.20) if has_bilingual else int(h * 0.17)
+        margin_v_en = int(h * 0.125)
+        hook_margin_v = int(h * 0.11)
+
+        header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {w}
+PlayResY: {h}
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: KaraSub,{font_name},{font_size},{style_cfg['primary']},{style_cfg['secondary']},&H00000000,&H99000000,{style_cfg['bold']},0,0,0,100,100,0,0,1,4,2,2,60,60,{margin_v_vi},1
+Style: EnSub,Georgia,{en_size},&H00E5E7EB,&H00E5E7EB,&H00000000,&H88000000,0,-1,0,0,100,100,0,0,1,3,1,2,65,65,{margin_v_en},1
+Style: HookTop,Arial,{hook_size},&H000BD0FF,&H00FFFFFF,&H00000000,&HC0000000,-1,0,0,0,100,100,1,0,3,18,0,8,50,50,{hook_margin_v},1
+Style: SeriesBadge,Arial,{badge_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&HC00033CC,-1,0,0,0,100,100,1,0,3,14,0,7,40,40,{int(h*0.04)},1
+Style: CTAOutro,Arial,{cta_size},&H0000D7FF,&H00FFFFFF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,3,16,0,5,60,60,0,1
+Style: Watermark,Segoe UI,{wm_size},&H66FFFFFF,&H66FFFFFF,&H44000000,&H00000000,0,0,0,0,100,100,1,0,1,2,0,2,20,20,{int(h*0.04)},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+        events = []
+        if series_badge:
+            events.append(f"Dialogue: 4,{format_ass_time(0)},{format_ass_time(total_dur)},SeriesBadge,,0,0,0,,{series_badge}")
+
+        if hook_txt.strip():
+            hook_end = min(4.2, total_dur)
+            events.append(f"Dialogue: 2,{format_ass_time(0)},{format_ass_time(hook_end)},HookTop,,0,0,0,,{{\\fad(250,400)}}{hook_txt.strip()}")
+
+        wm_txt = self.watermark_var.get().strip()
+        if wm_txt:
+            events.append(f"Dialogue: 1,{format_ass_time(0)},{format_ass_time(total_dur)},Watermark,,0,0,0,,{wm_txt}")
+
+        for sc_start, words, en_text in scene_timings:
+            if not words:
+                continue
+            chunks = split_tagged_chunks(words, max_chars=30 if w <= 1080 else 48)
+            for ch_words in chunks:
+                line_start = sc_start + ch_words[0][2]
+                line_end = sc_start + ch_words[-1][3] + 0.15
+                kara_str = ""
+                for word_txt, is_kw, ws, we in ch_words:
+                    wt = word_txt.upper() if style_cfg["upper"] else word_txt
+                    cs = max(5, int(round((we - ws) * 100)))
+                    if is_kw:
+                        kara_str += f"{{\\kf{cs}\\1c&H003838FF&\\fscx122\\fscy122\\b1}}{wt}{{\\rKaraSub}} "
+                    else:
+                        kara_str += f"{{\\kf{cs}}}{wt} "
+                events.append(
+                    f"Dialogue: 3,{format_ass_time(line_start)},{format_ass_time(line_end)},KaraSub,,0,0,0,,{kara_str.strip()}"
+                )
+
+            if en_text:
+                en_start = sc_start + words[0][2]
+                en_end = sc_start + words[-1][3] + 0.15
+                events.append(
+                    f"Dialogue: 3,{format_ass_time(en_start)},{format_ass_time(en_end)},EnSub,,0,0,0,,{{\\fad(150,150)}}{en_text}"
+                )
+
+        if cta_dur > 0 and cta_text.strip():
+            cta_start = max(0.0, total_dur - cta_dur)
+            cta_msg = cta_text.strip().replace("\n", "\\N")
+            events.append(f"Dialogue: 4,{format_ass_time(cta_start)},{format_ass_time(total_dur)},CTAOutro,,0,0,0,,{{\\fad(350,350)}}{cta_msg}")
+
+        ass_path.write_text(header + "\n".join(events), encoding="utf-8-sig")
+
+    def _merge_xfade_batch(self, clips, durs, fade_dur: float, transition_name: str, out_path: Path):
+        if len(clips) == 1:
+            shutil.copy2(clips[0], out_path)
+            return
+        cmd = [self.ffmpeg_exe, "-y"]
+        for c in clips:
+            cmd.extend(["-i", str(c)])
+        filters = []
+        prev = "[0:v]"
+        acc_dur = durs[0]
+        for i in range(1, len(clips)):
+            offset = max(0.0, acc_dur - fade_dur)
+            nxt = f"[v{i}]" if i < len(clips) - 1 else "[vout]"
+            filters.append(f"{prev}[{i}:v]xfade=transition={transition_name}:duration={fade_dur:.3f}:offset={offset:.3f}{nxt}")
+            prev = nxt
+            acc_dur = offset + durs[i]
+
+        cmd.extend([
+            "-filter_complex", ";".join(filters), "-map", "[vout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", str(out_path)
+        ])
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+
+    def _render_scene_media(
+        self, media_path: Path, out_path: Path, idx: int, v_dur: float,
+        w: int, h: int, fps: int, dark_alpha: float, anti_shadowban: bool
+    ):
+        total_frames = max(1, int(round(v_dur * fps)))
+        color_filter = COLOR_FILTERS[self.color_filter_var.get()]
+        cf_chain = f",{color_filter}" if color_filter else ""
+        is_vid = media_path.suffix.lower() in VID_EXTS
+
+        pre_crop = ""
+        if self.var_hide_wm.get():
+            keep = max(0.65, round(1.0 - self.hide_wm_slider.get(), 2))
+            pre_crop = f"crop=trunc(iw*{keep:.2f}/2)*2:trunc(ih*{keep:.2f}/2)*2:0:0,"
+
+        hash_fx = ""
+        if anti_shadowban:
+            b_j = random.uniform(-0.012, 0.012)
+            c_j = random.uniform(0.99, 1.015)
+            hash_fx = f",eq=brightness={b_j:.4f}:contrast={c_j:.4f},crop=iw-4:ih-4:2:2,scale={w}:{h}"
+
+        in_args = ["-stream_loop", "-1", "-i", str(media_path)] if is_vid else ["-loop", "1", "-i", str(media_path)]
+
+        def make_zp(mode_idx):
+            if mode_idx == 0:
+                return f"z='1.0+0.12*min(on/{total_frames},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            elif mode_idx == 1:
+                return f"z='1.12-0.12*min(on/{total_frames},1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            elif mode_idx == 2:
+                return f"z='1.12':x='(iw-iw/zoom)*min(on/{total_frames},1)':y='(ih-ih/zoom)/2'"
+            return f"z='1.12':x='(iw-iw/zoom)*(1-min(on/{total_frames},1))':y='(ih-ih/zoom)/2'"
+
+        if "Blur BG Frame" in self.layout_var.get():
+            iw, ih = get_media_size(self.ffmpeg_exe, media_path)
+            max_fg_w, max_fg_h = int(w * 0.88), int(h * 0.54)
+            sc_f = min(max_fg_w / iw, max_fg_h / ih)
+            fg_w = max(100, (int(iw * sc_f) // 2) * 2)
+            fg_h = max(100, (int(ih * sc_f) // 2) * 2)
+
+            if not is_vid and self.var_kenburns.get():
+                zp = make_zp(idx % 4)
+                fg_motion = f"scale={fg_w*2}:{fg_h*2},setsar=1,zoompan={zp}:d={total_frames}:s={fg_w}x{fg_h}:fps={fps}"
+            else:
+                fg_motion = f"scale={fg_w}:{fg_h},setsar=1,fps={fps}"
+
+            fc = (
+                f"[0:v]{pre_crop}split=2[bg_raw][fg_raw];"
+                f"[bg_raw]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},gblur=sigma=26,eq=brightness=-0.20[bg];"
+                f"[fg_raw]{fg_motion},pad={fg_w+6}:{fg_h+6}:3:3:color=#F59E0B@0.7[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2-{int(h*0.02)}{cf_chain},drawbox=t=fill:color=black@{dark_alpha:.2f},vignette=PI/4{hash_fx}[vout]"
+            )
+            subprocess.run(
+                [self.ffmpeg_exe, "-y"] + in_args + [
+                    "-filter_complex", fc, "-map", "[vout]", "-an", "-t", f"{v_dur:.4f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", str(out_path)
+                ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS
+            )
+        else:
+            if not is_vid and self.var_kenburns.get():
+                scale_w, scale_h = w * 2, h * 2
+                zp = make_zp(idx % 4)
+                vf = (
+                    f"{pre_crop}scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+                    f"crop={scale_w}:{scale_h},setsar=1,"
+                    f"zoompan={zp}:d={total_frames}:s={w}x{h}:fps={fps}"
+                    f"{cf_chain},drawbox=t=fill:color=black@{dark_alpha:.2f},vignette=PI/4{hash_fx}"
+                )
+            else:
+                vf = (
+                    f"{pre_crop}scale={w}:{h}:force_original_aspect_ratio=increase,"
+                    f"crop={w}:{h},setsar=1,fps={fps}"
+                    f"{cf_chain},drawbox=t=fill:color=black@{dark_alpha:.2f},vignette=PI/4{hash_fx}"
+                )
+            subprocess.run(
+                [self.ffmpeg_exe, "-y"] + in_args + [
+                    "-vf", vf, "-an", "-t", f"{v_dur:.4f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", str(out_path)
+                ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS
+            )
+
+    def _partition_series(self, base_durs, max_sec: float):
+        if not self.var_series_split.get() or sum(base_durs) <= max_sec:
+            return [list(range(len(base_durs)))]
+        groups, cur, cur_sum = [], [], 0.0
+        for i, d in enumerate(base_durs):
+            if cur and (cur_sum + d > max_sec):
+                groups.append(cur)
+                cur = [i]
+                cur_sum = d
+            else:
+                cur.append(i)
+                cur_sum += d
+        if cur:
+            groups.append(cur)
+        return groups
+
+    def render_job_sync(self, out_file: Path, voice_spec, scenes_override=None, hook_override=None, status_cb=None, cancel_check=None):
+        def _status(m, p=None):
+            if status_cb:
+                status_cb(m, p)
+
+        def _cancelled():
+            return cancel_check() if cancel_check else False
+
+        temp_dir = Path(tempfile.mkdtemp(prefix="daoly_"))
+        try:
+            scenes = scenes_override if scenes_override is not None else self.scenes
+            base_hook = hook_override if hook_override is not None else self.hook_var.get().strip()
+            fps = 30
+            pause_sec = round(self.pause_slider.get(), 2)
+            anti_shadowban = self.var_anti_shadowban.get()
+            speed_jitter = random.uniform(0.994, 1.006) if anti_shadowban else 1.0
+            voice_speed = round(self.voice_speed_slider.get() * speed_jitter, 4)
+
+            trans_name = TRANSITION_STYLES[self.transition_var.get()]
+            dark_alpha = self.dark_slider.get()
+            n_scenes = len(scenes)
+            bilingual_on = self.var_bilingual.get()
+
+            tts = self._ensure_tts_engine()
+            _status("Đang phân tích file giọng mẫu...", 0.03)
+            tts_kwargs = self._enroll_or_get_voice_arg(tts, voice_spec, temp_dir)
+
+            raw_tts_files = []
+            voice_durs = []
+            base_eff_durs = []
+            scene_words_list = []
+            scene_en_list = []
+
+            for i, sc in enumerate(scenes):
+                if _cancelled():
+                    raise InterruptedError("Đã hủy.")
+                _status(f"Tạo giọng AI cảnh {i+1}/{n_scenes}...", 0.05 + (i / (n_scenes * 3.0)))
+
+                raw_tts_wav = temp_dir / f"raw_tts_{i:03d}.wav"
+                self._synthesize_sentence_to_wav(tts, tts_kwargs, sc["text"], voice_speed, raw_tts_wav, temp_dir, i)
+                vdur = get_audio_duration(self.ffmpeg_exe, raw_tts_wav)
+                raw_tts_files.append(raw_tts_wav)
+                voice_durs.append(vdur)
+
+                vi_part, en_part = split_bilingual_line(sc["text"], bilingual_on)
+                tagged_words = parse_tagged_subtitle_words(vi_part)
+                whisper_w = self._get_whisper_words(raw_tts_wav)
+                if whisper_w and tagged_words:
+                    words = self._distribute_tagged_words(tagged_words, whisper_w[0][1], max(whisper_w[-1][2], whisper_w[0][1] + 0.4))
+                else:
+                    words = self._distribute_tagged_words(tagged_words, 0.05, max(0.3, vdur - 0.05))
+                scene_words_list.append(words)
+                scene_en_list.append(en_part)
+
+                eff_dur = max(0.5, round((vdur + pause_sec) * fps) / fps)
+                base_eff_durs.append(eff_dur)
+
+            max_part_sec = float(self.series_dur_var.get().split()[0])
+            part_groups = self._partition_series(base_eff_durs, max_part_sec)
+            total_parts = len(part_groups)
+
+            primary_asp = self.aspect_var.get()
+            second_asp = self.second_aspect_var.get()
+            aspects_cfg = [(primary_asp, None)]
+            if second_asp != SECOND_ASPECT_OPTIONS[0] and second_asp != primary_asp:
+                aspects_cfg.append((second_asp, second_asp.split()[0].replace(":", "x")))
+
+            exported_files = []
+
+            for p_idx, idxs in enumerate(part_groups):
+                p_num = p_idx + 1
+                part_dir = temp_dir / f"part_{p_num}"
+                part_dir.mkdir(exist_ok=True)
+
+                if total_parts > 1 and p_num < total_parts:
+                    part_cta_dur = round(2.7 * fps) / fps
+                    part_cta_text = f"👉 Xem tiếp PHẦN {p_num + 1} ở trang cá nhân nhé!"
+                elif self.var_cta.get() and self.cta_text_var.get().strip() and not self.var_infinite_loop.get():
+                    part_cta_dur = round(2.7 * fps) / fps
+                    part_cta_text = self.cta_text_var.get().strip()
+                else:
+                    part_cta_dur = 0.0
+                    part_cta_text = ""
+
+                part_eff_durs = [base_eff_durs[i] for i in idxs]
+                if part_cta_dur > 0:
+                    part_eff_durs[-1] = round((part_eff_durs[-1] + part_cta_dur) * fps) / fps
+                elif self.var_infinite_loop.get():
+                    part_eff_durs[-1] = max(0.4, round((voice_durs[idxs[-1]] + 0.08) * fps) / fps)
+
+                part_scene_timings = []
+                part_audios = []
+                cursor_time = 0.0
+
+                for local_i, global_i in enumerate(idxs):
+                    part_scene_timings.append((cursor_time, scene_words_list[global_i], scene_en_list[global_i]))
+                    cursor_time += part_eff_durs[local_i]
+
+                    aud_out = part_dir / f"aud_{local_i:03d}.wav"
+                    subprocess.run([
+                        self.ffmpeg_exe, "-y", "-i", str(raw_tts_files[global_i]),
+                        "-af", f"apad,atrim=0:{part_eff_durs[local_i]:.4f},aresample=44100",
+                        "-ac", "2", str(aud_out)
+                    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                    part_audios.append(aud_out)
+
+                total_dur = sum(part_eff_durs)
+
+                a_list = part_dir / "alist.txt"
+                a_list.write_text("\n".join(f"file '{p.name}'" for p in part_audios), encoding="utf-8")
+                voice_master = part_dir / "voice_master.wav"
+                subprocess.run([
+                    self.ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(a_list), "-c", "copy", str(voice_master)
+                ], check=True, cwd=str(part_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+
+                sfx_choice = self.intro_sfx_var.get()
+                voice_plus_sfx = part_dir / "voice_sfx.wav"
+                if "Chuông Thiền" in sfx_choice:
+                    sfx_expr = "0.18*(sin(2*PI*528*t)+0.4*sin(2*PI*1056*t))*exp(-1.8*t)"
+                    subprocess.run([
+                        self.ffmpeg_exe, "-y", "-i", str(voice_master),
+                        "-f", "lavfi", "-i", f"aevalsrc='{sfx_expr}':s=44100:d=2.2",
+                        "-filter_complex", "[1:a]aformat=channel_layouts=stereo[sfx];[0:a][sfx]amix=inputs=2:duration=first:normalize=0[out]",
+                        "-map", "[out]", str(voice_plus_sfx)
+                    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                elif "Bass Trầm" in sfx_choice:
+                    sfx_expr = "0.38*sin(2*PI*(95-50*t)*t)*exp(-3.2*t)"
+                    subprocess.run([
+                        self.ffmpeg_exe, "-y", "-i", str(voice_master),
+                        "-f", "lavfi", "-i", f"aevalsrc='{sfx_expr}':s=44100:d=1.2",
+                        "-filter_complex", "[1:a]aformat=channel_layouts=stereo[sfx];[0:a][sfx]amix=inputs=2:duration=first:normalize=0[out]",
+                        "-map", "[out]", str(voice_plus_sfx)
+                    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                else:
+                    shutil.copy2(voice_master, voice_plus_sfx)
+
+                final_audio = part_dir / "final_audio.m4a"
+                bgm_vol = self.bgm_vol_slider.get()
+                fade_end_a = "" if self.var_infinite_loop.get() else f",afade=t=out:st={max(0, total_dur-1.5):.2f}:d=1.5"
+                if self.bgm_path and self.bgm_path.exists() and bgm_vol > 0.0:
+                    af_mix = (
+                        f"[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[vnorm];"
+                        f"[1:a]volume={bgm_vol:.2f},atrim=0:{total_dur:.4f}{fade_end_a}[bgm];"
+                        f"[vnorm][bgm]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.0:LRA=11[aout]"
+                    )
+                    subprocess.run([
+                        self.ffmpeg_exe, "-y", "-i", str(voice_plus_sfx), "-stream_loop", "-1", "-i", str(self.bgm_path),
+                        "-filter_complex", af_mix, "-map", "[aout]", "-c:a", "aac", "-b:a", "192k", str(final_audio)
+                    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                else:
+                    subprocess.run([
+                        self.ffmpeg_exe, "-y", "-i", str(voice_plus_sfx),
+                        "-af", "loudnorm=I=-14:TP=-1.0:LRA=11", "-c:a", "aac", "-b:a", "192k", str(final_audio)
+                    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+
+                series_badge = f"PHẦN {p_num}/{total_parts}" if total_parts > 1 else ""
+                part_hook = f"[{series_badge}] {base_hook}".strip() if (series_badge and base_hook) else (series_badge or base_hook)
+                fade_dur = 0.45 if (trans_name and len(idxs) > 1) else 0.0
+
+                for asp_label, asp_tag in aspects_cfg:
+                    w, h = ASPECT_RATIOS[asp_label]
+                    name_stem = out_file.stem
+                    if total_parts > 1:
+                        name_stem += f"_Phan_{p_num}"
+                    if asp_tag:
+                        name_stem += f"_{asp_tag}"
+                    target_mp4 = out_file.with_name(f"{name_stem}.mp4")
+
+                    sub_dir = part_dir / f"asp_{asp_tag or 'main'}"
+                    sub_dir.mkdir(exist_ok=True)
+
+                    scene_videos, clip_durs = [], []
+                    for local_i, global_i in enumerate(idxs):
+                        if _cancelled():
+                            raise InterruptedError("Đã hủy.")
+                        _status(f"Phần {p_num}/{total_parts} [{asp_label.split()[0]}] Cảnh {local_i+1}/{len(idxs)}...", 0.45 + 0.4 * (p_idx / total_parts))
+                        extra_fade = fade_dur if local_i < len(idxs) - 1 else 0.0
+                        v_dur = round((part_eff_durs[local_i] + extra_fade) * fps) / fps
+                        clip_durs.append(v_dur)
+                        vid_out = sub_dir / f"vid_{local_i:03d}.mp4"
+                        self._render_scene_media(scenes[global_i]["media"], vid_out, global_i, v_dur, w, h, fps, dark_alpha, anti_shadowban)
+                        scene_videos.append(vid_out)
+
+                    merged_vid = sub_dir / "merged_video.mp4"
+                    if fade_dur > 0:
+                        batches, batch_durs = [], []
+                        B_SIZE = 8
+                        for b_idx in range(0, len(scene_videos), B_SIZE):
+                            b_clips = scene_videos[b_idx:b_idx + B_SIZE]
+                            b_durs = clip_durs[b_idx:b_idx + B_SIZE]
+                            b_out = sub_dir / f"batch_{b_idx}.mp4"
+                            self._merge_xfade_batch(b_clips, b_durs, fade_dur, trans_name, b_out)
+                            batches.append(b_out)
+                            batch_durs.append(sum(b_durs) - fade_dur * (len(b_clips) - 1))
+                        self._merge_xfade_batch(batches, batch_durs, fade_dur, trans_name, merged_vid)
+                    else:
+                        v_list = sub_dir / "vlist.txt"
+                        v_list.write_text("\n".join(f"file '{p.name}'" for p in scene_videos), encoding="utf-8")
+                        subprocess.run([
+                            self.ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(v_list), "-c", "copy", str(merged_vid)
+                        ], check=True, cwd=str(sub_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+
+                    _status(f"Phần {p_num}/{total_parts}: Đang hoàn thiện phụ đề & hiệu ứng...", 0.90)
+                    ass_file = sub_dir / "subtitles.ass"
+                    self._build_ass_file(ass_file, w, h, part_scene_timings, total_dur, part_hook, part_cta_dur, part_cta_text, series_badge)
+
+                    extra_inputs = []
+                    fc_parts = []
+                    cur_v = "[0:v]"
+
+                    if not self.var_infinite_loop.get():
+                        fc_parts.append(f"{cur_v}fade=t=in:st=0:d=0.45[v_in]")
+                        cur_v = "[v_in]"
+                    elif len(scene_videos) > 1 and total_dur > 1.2:
+                        loop_fade = min(0.45, total_dur * 0.15)
+                        extra_inputs.extend(["-i", str(scene_videos[0])])
+                        fc_parts.append(
+                            f"[2:v]trim=0:{loop_fade:.3f},format=yuva420p,"
+                            f"fade=t=in:st=0:d={loop_fade:.3f}:alpha=1,"
+                            f"setpts=PTS-STARTPTS+({total_dur - loop_fade:.3f})/TB[v_loop];"
+                            f"{cur_v}[v_loop]overlay=0:0:enable='gte(t,{total_dur - loop_fade:.3f})':eof_action=pass[v_looped]"
+                        )
+                        cur_v = "[v_looped]"
+
+                    atm = self.atm_var.get()
+                    if "Mưa Rơi" in atm:
+                        fc_parts.append(
+                            f"color=c=#606060:s=270x480:r=30:d={total_dur:.4f},format=yuv420p,"
+                            f"noise=c0s=100:c0f=t+u,lutyuv=y='if(gt(val,242),200,0)':u=128:v=128,"
+                            f"gblur=sigma=0.3:sigmaV=10,scale={w}:{h}[rain];"
+                            f"{cur_v}[rain]blend=all_mode=screen:all_opacity=0.45:shortest=1[v_atm]"
+                        )
+                        cur_v = "[v_atm]"
+                    elif "Bụi Vàng" in atm:
+                        fc_parts.append(
+                            f"color=c=#606060:s=180x320:r=15:d={total_dur:.4f},format=yuv420p,"
+                            f"noise=c0s=100:c0f=t+u,lutyuv=y='if(gt(val,247),225,0)':u=128:v=128,"
+                            f"tmix=frames=6,gblur=sigma=1.5:sigmaV=1.5,colorbalance=rh=0.50:gh=0.22:bh=-0.45,"
+                            f"scale={w}:{h},fps=30[dust];"
+                            f"{cur_v}[dust]blend=all_mode=screen:all_opacity=0.55:shortest=1[v_atm]"
+                        )
+                        cur_v = "[v_atm]"
+
+                    post_fx = []
+                    if self.var_grain.get():
+                        post_fx.append("noise=alls=8:allf=t+u")
+                    if self.var_letterbox.get():
+                        bar_h = int(h * 0.065)
+                        post_fx.append(f"drawbox=x=0:y=0:w={w}:h={bar_h}:color=black:t=fill")
+                        post_fx.append(f"drawbox=x=0:y={h-bar_h}:w={w}:h={bar_h}:color=black:t=fill")
+                    post_fx.append("ass=subtitles.ass")
+                    fc_parts.append(f"{cur_v}{','.join(post_fx)}[v_sub]")
+                    cur_v = "[v_sub]"
+
+                    pbar_cfg = PROGRESS_BAR_STYLES[self.pbar_style_var.get()]
+                    if pbar_cfg:
+                        hex_col, _, pos = pbar_cfg
+                        y_expr = "0" if pos == "top" else "H-8"
+                        fc_parts.append(
+                            f"color=c={hex_col}:s={w}x8[bar];"
+                            f"{cur_v}[bar]overlay=x='-w + w*min(t/{total_dur:.4f},1)':y={y_expr}:shortest=1[vfinal]"
+                        )
+                        cur_v = "[vfinal]"
+
+                    meta_flags = ["-map_metadata", "-1"] if anti_shadowban else []
+                    crf_val = str(random.choice([18, 19])) if anti_shadowban else "18"
+
+                    cmd_final = (
+                        [self.ffmpeg_exe, "-y", "-i", str(merged_vid), "-i", str(final_audio)]
+                        + extra_inputs
+                        + [
+                            "-filter_complex", ";".join(fc_parts),
+                            "-map", cur_v, "-map", "1:a",
+                            "-c:v", "libx264", "-preset", "medium", "-crf", crf_val, "-pix_fmt", "yuv420p",
+                            "-c:a", "copy", "-shortest",
+                        ]
+                        + meta_flags
+                        + [str(target_mp4)]
+                    )
+                    subprocess.run(cmd_final, check=True, cwd=str(sub_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=WIN_FLAGS)
+                    exported_files.append(target_mp4)
+
+                    if self.var_export_thumb.get():
+                        thumb_path = target_mp4.with_name(f"{target_mp4.stem}_Thumbnail.jpg")
+                        thumb_img = self._compose_frame_pil(scenes[idxs[0]]["media"], w, h, part_hook, "", for_thumbnail=True)
+                        thumb_img.save(str(thumb_path), quality=92)
+                        exported_files.append(thumb_path)
+
+                cap_path = out_file.with_name(f"{out_file.stem}{'_Phan_' + str(p_num) if total_parts > 1 else ''}_Caption.txt")
+                cap_txt = generate_viral_caption(
+                    part_hook, [scenes[i]["text"] for i in idxs],
+                    self.color_filter_var.get(), self.watermark_var.get().strip(), bilingual_on
+                )
+                cap_path.write_text(cap_txt, encoding="utf-8")
+                exported_files.append(cap_path)
+
+            return exported_files
+
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def _reset_export_btn(self):
+        self.is_rendering = False
+        self.cancel_flag = False
+        self.btn_export.configure(
+            text="▶ TẠO GIỌNG & XUẤT VIDEO", fg_color="#F59E0B", hover_color="#D97706", text_color="#111827"
+        )
+
+
+if __name__ == "__main__":
+    app = DaoLyStudioApp()
+    app.mainloop()
+
+File 2: CAI_DAT_1_CLICK.bat
+
+@echo off
+title Cai Dat Dao Ly Viral Studio Pro
+echo ====================================================
+echo   DANG CAI DAT THU VIEN + AI VOICE + TAI NHAC YT-DLP
+echo ====================================================
+python -m pip install --upgrade pip
+pip install customtkinter pillow imageio-ffmpeg faster-whisper vieneu yt-dlp
+
+echo.
+echo Dang tao Shortcut ngoai man hinh Desktop (Mo Khong CMD)...
+powershell -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Dao Ly Viral Studio.lnk'); $s.TargetPath = (Get-Command pythonw).Source; $s.Arguments = '\"%~dp0app.py\"'; $s.WorkingDirectory = '%~dp0'; $s.Save()"
+
+echo.
+echo ====================================================
+echo   HOAN TAT! Ra man hinh Desktop bam dup vao bieu tuong
+echo   "Dao Ly Viral Studio" de mo app (Khong can CMD).
+echo ====================================================
+pause
+
+File 3: Mo_App_Khong_CMD.vbs
+
+Set WshShell = CreateObject("WScript.Shell")
+WshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+WshShell.Run "pythonw app.py", 0, False
+
+File 4: Dong_Goi_EXE.bat (Tùy chọn nếu bạn muốn đóng gói thành 1 file .exe độc lập)
+
+@echo off
+title Dong Goi Thanh File EXE
+pip install pyinstaller
+pyinstaller --noconsole --onefile --name "DaoLyViralStudio" app.py
+echo.
+echo Da tao xong file EXE trong thu muc dist\DaoLyViralStudio.exe!
+pause
+
+Hướng dẫn chạy lần đầu cho người mới (3 bước là xong):
+
+1.  Đảm bảo máy đã cài Python 3.10+ (khi cài nhớ tích vào ô Add Python to PATH).
+2.  Chạy file CAI_DAT_1_CLICK.bat đúng 1 lần duy nhất để cài thư viện và tạo sẵn
+    shortcut Dao Ly Viral Studio ngoài màn hình Desktop.
+3.  Từ đó trở đi, chỉ cần bấm đúp biểu tượng ngoài Desktop (hoặc file
+    Mo_App_Khong_CMD.vbs) để mở app trực tiếp không hiện cửa sổ CMD:
+      - Mở Kho_Giong_Doc bỏ file giọng mẫu 5–15 giây của bạn vào, mở
+        Kho_Nhac_Nen bỏ nhạc (hoặc tải nhạc 1-click trong tab 🔥 Nhạc Trending
+        khi có mạng).
+      - Vào tab 🤖 Prompt AI copy prompt cho ChatGPT/Gemini viết kịch bản
+        \rightarrow dán kết quả vào ô Kịch Bản \rightarrow chọn Folder Ảnh/Video
+        Google Flow \rightarrow bấm ▶ TẠO GIỌNG & XUẤT VIDEO.
